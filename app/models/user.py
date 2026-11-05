@@ -10,6 +10,7 @@ from sqlalchemy import (
     Numeric,
     String,
     CHAR,
+    func,
 )
 from sqlalchemy.orm import Mapped,mapped_column
 from app.db.base import Base,TimestampMixin,SoftDeleteMixin
@@ -63,7 +64,7 @@ class Wallet(Base, TimestampMixin):
     frozen: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), default=Decimal("0.00"), server_default="0.00", nullable=False, comment="冻结金额"
     )
-    version: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="乐观锁版本号")
+    version: Mapped[int] = mapped_column(Integer, default=0,server_default="0", nullable=False, comment="乐观锁版本号")
 
 # 钱包流水表：记录钱包每一笔资金变动明细（充值、支出、退款等）
 class WalletTransaction(Base, TimestampMixin):
@@ -93,5 +94,5 @@ class RefreshToken(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, comment="撤销时间")
     user_agent: Mapped[str | None] = mapped_column(String(255))
     ip: Mapped[str | None] = mapped_column(String(64))
-    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False,server_default=func.now())
     
