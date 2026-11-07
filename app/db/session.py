@@ -1,10 +1,13 @@
 from collections.abc import AsyncIterator
+
 # AsyncIterator：异步迭代器，就是这个函数用yield，返回异步生成器，给Depends做类型注解
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
 # create_async_engine：创建异步数据库引擎
 # async_sessionmaker：session工厂，用来生产AsyncSession
 # AsyncSession：异步会话类
 from app.core.config import settings
+
 # 从你settings里面读取配置，就是你.env里面的 DATABASE_URL、DB_ECHO 这些
 engine = create_async_engine(
     settings.DATABASE_URL,      # 数据库连接串 mysql+aiomysql://xxx

@@ -1,6 +1,8 @@
-from decimal import Decimal
 from datetime import datetime
+from decimal import Decimal
+
 from sqlalchemy import (
+    CHAR,
     BigInteger,
     Boolean,
     DateTime,
@@ -9,11 +11,11 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
-    CHAR,
     func,
 )
-from sqlalchemy.orm import Mapped,mapped_column
-from app.db.base import Base,TimestampMixin,SoftDeleteMixin
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base, SoftDeleteMixin, TimestampMixin
 from app.models import enums
 
 
@@ -44,7 +46,7 @@ class UserAddress(Base, TimestampMixin):
         BigInteger, ForeignKey("user.id", ondelete="CASCADE"), nullable=False
     )
     receiver: Mapped[str] = mapped_column(String(32), nullable=False, comment="收货人")
-    phone: Mapped[str] = mapped_column(String(20), nullable=False, comment="联系电话")
+    phone: Mapped[str] = mapped_column(CHAR(11), nullable=False, comment="联系电话")
     province: Mapped[str] = mapped_column(String(32), nullable=False)
     city: Mapped[str] = mapped_column(String(32), nullable=False)
     district: Mapped[str] = mapped_column(String(32), nullable=False)

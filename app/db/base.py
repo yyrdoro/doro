@@ -1,6 +1,15 @@
 from datetime import datetime  # 导入datetime时间类型，用来定义时间字段
-from sqlalchemy import DateTime, MetaData, func  # DateTime：数据库datetime类型；MetaData：元数据（表、索引、约束的容器）；func：调用数据库内置函数（now()）
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column  # DeclarativeBase：ORM模型基类；Mapped：类型注解；mapped_column：定义数据表字段
+
+from sqlalchemy import (  # DateTime：数据库datetime类型；MetaData：元数据（表、索引、约束的容器）；func：调用数据库内置函数（now()）
+    DateTime,
+    MetaData,
+    func,
+)
+from sqlalchemy.orm import (  # DeclarativeBase：ORM模型基类；Mapped：类型注解；mapped_column：定义数据表字段
+    DeclarativeBase,
+    Mapped,
+    mapped_column,
+)
 
 NAMING_CONVENTION = {  # 数据库约束命名规范字典，统一索引、主键、外键等名字格式，避免数据库自动生成乱名字
     "ix": "ix_%(column_0_label)s",        # ix：索引，前缀 ix_
