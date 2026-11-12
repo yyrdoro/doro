@@ -1,10 +1,14 @@
 from functools import lru_cache
+
 # 导入lru_cache装饰器，用来做函数结果缓存，避免重复实例化配置
 from typing import Literal
+
 # 导入Literal类型，用来限定变量只能取指定的几个值，做类型校验
 from pydantic import Field, computed_field
+
 # Field：给字段附加配置；computed_field：声明计算字段
-from pydantic_settings import BaseSettings, SettingsConfigDict  
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
 # BaseSettings是pydantic-settings的配置基类，用来读取.env；SettingsConfigDict用于配置读取行为
 
 class Settings(BaseSettings):  # 定义配置类，继承BaseSettings，自动读取环境变量/.env文件
