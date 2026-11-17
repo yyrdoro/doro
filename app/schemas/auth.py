@@ -65,3 +65,6 @@ class TokenPair(BaseModel):  # 双token返回模型
 class AuthResult(BaseModel):  # 登录、注册成功返回的整体结构
     user: UserOut  # 用户信息（白名单，不会泄露密码哈希）
     tokens: TokenPair
+
+class RefreshRequest(BaseModel): #刷新令牌接口的入参
+    refresh_token: str
