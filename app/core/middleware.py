@@ -24,6 +24,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             # 【非常关键】无论请求成功、报错、抛异常，finally都会执行
             # 重置上下文，防止不同请求之间request_id串号污染
             request_id_ctx.reset(token)
+            #reset (token) = 把这个上下文变量恢复成 set 之前的老样子，清理干净，防止串数据
         # 计算耗时：结束时间 - 开始时间 → 秒，乘以1000转为毫秒，保留小数
         cost_ms = (time.perf_counter() - start) * 1000
         # 在响应头带回X-Request-ID，前端可以拿到这个追踪号，方便查日志排错

@@ -24,7 +24,7 @@ class Base(DeclarativeBase):  # 所有数据表模型的父基类，继承它才
 
 class TimestampMixin:  # 时间混入类（Mixin），不是独立表，用来给其他模型复用字段
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), nullable=False, comment="创建时间"
+        DateTime,server_default=func.now(), nullable=False, comment="创建时间"
         # server_default=func.now()：【数据库层面】插入数据时自动填数据库当前时间，不是python代码时间
         # nullable=False：不允许为空
     )
