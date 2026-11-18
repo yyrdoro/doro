@@ -9,15 +9,15 @@ class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     #`model_config` 才是 Pydantic v2 规定好的固定属性名，这个名字不能随便改。
 
-    id: int
-    username: str
-    email: str | None = None  # 可以为空
-    phone: str | None = None
-    nickname: str | None = None
-    avatar: str | None = None
-    bio: str | None = None
-    status: str
-    created_at: datetime
+    id: int = Field(description="用户唯一主键ID")
+    username: str = Field(description="用户名，登录账号，不可重复")
+    email: str | None = Field(default=None, description="邮箱，可选，可以为空")
+    phone: str | None = Field(default=None, description="手机号，可选，可以为空")
+    nickname: str | None = Field(default=None, description="用户昵称，展示用名称")
+    avatar: str | None = Field(default=None, description="头像图片链接地址")
+    bio: str | None = Field(default=None, description="个人简介")
+    status: str = Field(description="用户状态，枚举：正常、禁用等")
+    created_at: datetime = Field(description="账号创建时间")
 
 
 # 用户修改个人资料的请求体（入参）
