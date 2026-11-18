@@ -49,3 +49,30 @@ class ItemOut(BaseModel):
     def _to_money_str(cls, v):
         # ORM 给的是 Decimal，先转成 "1999.00"，否则 str 类型校验会失败
         return None if v is None else money(v)
+
+#商品简要信息输出模型
+class ItemBriefOut(BaseModel):
+    id: int = Field(description="商品id")
+    title: str = Field(description="商品标题")
+    price: str = Field(description='价格，对外输出字符串格式（比如 "99.00"）')
+    cover_image: str | None = Field(None, description="封面图链接，可以为空")
+    category_id: int = Field(description="分类id")
+    view_count: int = Field(description="浏览数量")
+    favorite_count: int = Field(description="收藏数量")
+    publish_at: datetime | None = Field(None, description="发布时间，可以为空")
+    seller_id: int = Field(description="卖家用户id")
+    seller_nickname: str | None = Field(None, description="卖家昵称，左连接查出来的，有可能为空")
+
+    @field_validator("price", mode="before")  # 在类型转换之前执行校验/转换
+    @classmethod
+    def _to_money_str(cls, v):
+        # 如果值是None直接返回None；否则调用money函数，把Decimal转成标准金额字符串
+        return None if v is None else money(v)
+
+
+class ItemDetailOut(ItemOut):
+    seller_nickname: str | None = Field(default=None, description="卖家昵称")
+    seller_avatar: str | None = Field(default=None, description="卖家头像链接")
+    is_favorited: bool = Field(default=False, description="当前用户是否收藏该商品；游客默认false")
+#复用ItemOut，组成完整商品详情
+

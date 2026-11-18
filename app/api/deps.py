@@ -31,6 +31,7 @@ Pagination = Annotated[PageParams, Depends(page_params)]
 
 bearer_scheme = HTTPBearer(auto_error=False, description="Bearer <access_token>")  # 定义Bearer认证方案，auto_error=False：不自动抛401，我们自己手动控制报错
 
+#登入判断(强制登入依赖)
 async def get_current_user(  # 依赖函数：从请求头提取、校验token，返回当前登录用户对象
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],  # 自动从Authorization头拿到Bearer后的token，拿不到就是None
     db: DbSession,  # 数据库异步会话，依赖注入
@@ -51,3 +52,23 @@ async def get_current_user(  # 依赖函数：从请求头提取、校验token�
     return user  # 所有校验通过，返回用户实例，给接口使用
 
 CurrentUser = Annotated[User, Depends(get_current_user)]  # 简写别名，后面接口直接写 CurrentUser 就等于注入这个依赖
+
+
+#可选登录(只判断，不报错)
+async def get_optional_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    db: DbSession,
+) -> User | None:
+    """有 token 就解析，没有/无效都当游客，不报错。"""
+    # 依赖注入拿到token（Bearer头），允许为空
+    if credentials is None:
+        return None  # 请求不带token → 返回None（游客）
+    try:
+        payload = decode_token(credentials.credentials)  # 解析access_token
+    except jwt.InvalidTokenError:
+        return None  # token格式错、过期、签名不对 → 直接游客，不抛401
+    if payload.get("typ") != "access":
+        return None  # 令牌类型不是access_token（比如传了refresh_token）→ 游客
+    return await user_crud.get_by_id(db, int(payload["sub"])) # 根据sub查用户，查到返回User对象
+
+OptionalUser = Annotated[User | None, Depends(get_optional_user)]
