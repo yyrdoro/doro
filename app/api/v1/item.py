@@ -6,12 +6,13 @@ from fastapi import APIRouter, Query
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.deps import CurrentUser, DbSession, OptionalUser, Pagination
-from app.core.exceptions import BadRequestError, NotFoundError
+from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.core.money import money
 from app.core.responses import ok
 from app.crud import favorite as favorite_crud
 from app.crud import item as item_crud
-from app.schemas.item import ItemBriefOut, ItemCreateRequest, ItemDetailOut, ItemOut
+from app.models.enums import ItemStatus
+from app.schemas.item import ItemBriefOut, ItemCreateRequest, ItemDetailOut, ItemOut, ItemUpdateRequest
 
 router = APIRouter(prefix="/items", tags=["商品"])
 
@@ -162,3 +163,47 @@ async def get_item_detail(item_id: int, db: DbSession, user: OptionalUser):
         logger.warning("view_count 自增失败 item_id=%s", item.id, exc_info=True)
 
     return ok(data)
+
+
+
+@router.put("/{item_id}", summary="修改商品")
+async def update_item(
+    item_id: int,
+    payload: ItemUpdateRequest,
+    user: CurrentUser,
+    db: DbSession,
+):
+    # 1. 根据id查商品（用的就是刚才说的轻量 get_by_id，只查本表）
+    item = await item_crud.get_by_id(db, item_id)
+    if item is None:
+        raise NotFoundError("商品不存在")
+    # 2. 权限校验：只能改自己发布的商品
+    if item.seller_id != user.id:
+        raise ForbiddenError("只能修改自己的商品")
+    # 3. 业务状态校验：只有在售状态才允许修改
+    if item.status != ItemStatus.ON_SALE:
+        raise ConflictError("当前状态不允许修改")
+
+    # exclude_unset=True：只拿到前端实际传过来的字段，没传的忽略，适合PATCH式更新
+    updates = payload.model_dump(exclude_unset=True) #.model_dump:把 Pydantic 模型实例，转成 Python 字典 dict
+
+    # 循环赋值到ORM对象item上
+    for field, value in updates.items(): #`.items()`：同时拿键 + 值一对一对
+        setattr(item, field, value) #setattr(对象, 属性名字符串, 值)  作用：给一个对象动态设置属性。
+                                    #这里字段经过了`ItemUpdateRequest.model_dump(exclude_unset=True)`提前校验
+
+    await db.flush()          # 刷到数据库，还没commit，拿到数据库自动更新的值（updated_at）
+    await db.refresh(item)    # 从数据库重新加载item，同步updated_at这类自动更新字段
+
+    # 判断当前用户是否收藏了这个商品
+    #is_favorited = await favorite_crud.exists(db, user.id, item.id)
+
+    # 组装返回给前端的详情结构
+    return ok(
+        ItemOut.model_validate(item),
+        message="修改成功"
+    )
+
+
+
+

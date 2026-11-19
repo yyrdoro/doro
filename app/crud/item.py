@@ -153,3 +153,10 @@ async def incr_view_count(db: AsyncSession, item_id: int) -> None:
         update(Item).where(Item.id == item_id).values(view_count=Item.view_count + 1)
     )
 
+
+#根据 id 查单个商品，只查没被软删除的
+async def get_by_id(db: AsyncSession, item_id: int) -> Item | None:
+    stmt = select(Item).where(Item.id == item_id, Item.deleted_at.is_(None))
+    return await db.scalar(stmt)
+
+

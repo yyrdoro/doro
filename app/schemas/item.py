@@ -76,3 +76,13 @@ class ItemDetailOut(ItemOut):
     is_favorited: bool = Field(default=False, description="当前用户是否收藏该商品；游客默认false")
 #复用ItemOut，组成完整商品详情
 
+
+#商品更新/修改接口输入模型（前端传进来）
+class ItemUpdateRequest(BaseModel):
+    title: str | None = Field(None, min_length=2, max_length=120)  # 商品标题，2~120字，可选
+    description: str | None = Field(None, max_length=2000)        # 商品描述，最多2000字，可选
+    price: Decimal | None = Field(None, gt=0, max_digits=12, decimal_places=2) # 售价，大于0，最多2位小数
+    original_price: Decimal | None = Field(None, gt=0, max_digits=12, decimal_places=2) # 原价
+    condition_level: ItemCondition | None = None # 成色枚举（全新/九成新这类）
+    stock: int | None = Field(None, ge=1, le=999) # 库存 1~999
+
