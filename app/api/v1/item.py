@@ -206,4 +206,16 @@ async def update_item(
 
 
 
+@router.delete("/{item_id}", summary="删除商品")
+async def delete_item(item_id: int, user: CurrentUser, db: DbSession):
+    item = await item_crud.get_by_id(db, item_id)
+    if item is None:
+        raise NotFoundError("商品不存在")
+    if item.seller_id != user.id:
+        raise ForbiddenError("只能删除自己的商品")
+    if item.status not in (ItemStatus.ON_SALE, ItemStatus.OFF_SHELF):
+        raise ConflictError("当前状态不允许删除")
 
+    item.deleted_at = datetime.now()   # 软删：行还在，只是所有查询都过滤掉
+    await db.flush()
+    return ok(None, message="删除成功")
