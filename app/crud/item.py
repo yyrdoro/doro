@@ -160,3 +160,6 @@ async def get_by_id(db: AsyncSession, item_id: int) -> Item | None:
     return await db.scalar(stmt)
 
 
+
+
+

@@ -86,3 +86,4 @@ class ItemUpdateRequest(BaseModel):
     condition_level: ItemCondition | None = None # 成色枚举（全新/九成新这类）
     stock: int | None = Field(None, ge=1, le=999) # 库存 1~999
 
+
