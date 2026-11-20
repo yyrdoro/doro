@@ -60,6 +60,7 @@ def create_app() -> FastAPI:
     register_exception_handlers(app) # 挂载全局异常捕获，统一返回错误JSON
     # 挂载v1所有接口，加上统一前缀（比如 /api/v1），前缀从配置文件读取
     app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+    #prefix=settings.API_V1_PREFIX:给这一组路由统一加上前缀 `settings.API_V1_PREFIX`，也就是 `/api/v1`。
     return app
 
 # 生成最终app对象，uvicorn启动就是跑这个app
