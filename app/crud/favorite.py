@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.item import Favorite, Item
@@ -22,7 +22,7 @@ async def exists(db: AsyncSession, user_id: int, item_id: int) -> bool:
 
 
 
-
+#添加收藏
 async def create(db: AsyncSession, user_id: int, item_id: int) -> Favorite:
     # 新建收藏ORM实例：用户id、商品id、当前时间
     fav = Favorite(user_id=user_id, item_id=item_id, created_at=datetime.now())
@@ -34,8 +34,27 @@ async def create(db: AsyncSession, user_id: int, item_id: int) -> Favorite:
     return fav
 
 
+
+#原子更新商品收藏数量
 async def incr_favorite_count(db: AsyncSession, item_id: int, delta: int = 1) -> None:
     # 原子增减，避免并发下丢计数；delta 可以是 -1（取消收藏时用）
     await db.execute(
-        update(Item).where(Item.id == item_id).values(favorite_count=Item.favorite_count + delta)
+        update(Item)
+        .where(Item.id == item_id)
+        .values(favorite_count=func.greatest(Item.favorite_count + delta, 0)) #greatest 在后面2个数字中取最大的那个，防止收藏数为负
     )
+
+
+
+
+#删除收藏
+async def remove(db: AsyncSession, user_id: int, item_id: int) -> bool:
+    # 删除收藏记录：匹配用户+商品
+    stmt = delete(Favorite).where(Favorite.user_id == user_id, Favorite.item_id == item_id)
+    result = await db.execute(stmt)
+    # rowcount：本次SQL实际删掉的行数
+    return result.rowcount > 0
+
+#单独查指定商品的 `favorite_count`（收藏数量）
+async def get_favorite_count(db: AsyncSession, item_id: int) -> int | None:
+    return await db.scalar(select(Item.favorite_count).where(Item.id == item_id))

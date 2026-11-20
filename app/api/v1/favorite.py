@@ -7,7 +7,7 @@ from app.crud import favorite as favorite_crud
 from app.crud import item as item_crud
 from app.models.enums import ItemStatus
 
-router = APIRouter()
+router = APIRouter(prefix="/items", tags=["收藏"])
 
 
 @router.post("/{item_id}/favorite", summary="收藏商品")
@@ -34,3 +34,17 @@ async def favorite_item(item_id: int, user: CurrentUser, db: DbSession):
 
     # 返回结果
     return ok({"is_favorited": True, "favorite_count": item.favorite_count}, message="收藏成功")
+
+
+@router.delete("/{item_id}/favorite", summary="取消收藏")
+async def unfavorite_item(item_id: int, user: CurrentUser, db: DbSession):
+    removed = await favorite_crud.remove(db, user.id, item_id)
+    if removed:
+        # 商品被软删也不影响：WHERE 匹配不到就是 0 行
+        await favorite_crud.incr_favorite_count(db, item_id, -1)
+
+    count = await favorite_crud.get_favorite_count(db, item_id) #立马查一次商品收藏数返回前端
+    return ok(
+            {"is_favorited": False, "favorite_count": int(count or 0)},
+            message="已取消收藏" if removed else "未收藏",
+        )
