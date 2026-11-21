@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1 import auth, category, favorite, health, item
+from app.api.v1 import auth, category, favorite, health, item, user
 
 api_router = APIRouter()
 api_router.include_router(health.router)
@@ -8,3 +8,4 @@ api_router.include_router(auth.router)
 api_router.include_router(item.router)
 api_router.include_router(category.router)
 api_router.include_router(favorite.router)
+api_router.include_router(user.router)

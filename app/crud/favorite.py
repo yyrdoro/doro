@@ -4,6 +4,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.item import Favorite, Item
+from app.models.user import User
 
 
 #判断某个用户是否收藏了这个商品
@@ -58,3 +59,29 @@ async def remove(db: AsyncSession, user_id: int, item_id: int) -> bool:
 #单独查指定商品的 `favorite_count`（收藏数量）
 async def get_favorite_count(db: AsyncSession, item_id: int) -> int | None:
     return await db.scalar(select(Item.favorite_count).where(Item.id == item_id))
+
+
+
+#查询当前用户的收藏列表
+async def list_by_user(
+    db: AsyncSession, user_id: int, offset: int, limit: int
+) -> list[tuple[Favorite, Item | None, str | None]]: #Favorite对象, Item对象或者None, 卖家昵称字符串或者None
+    stmt = (
+        select(Favorite, Item, User.nickname)
+        # 左外连接：商品不存在/软删，Favorite记录依然保留
+        .outerjoin(Item, Item.id == Favorite.item_id)
+        .outerjoin(User, User.id == Item.seller_id)
+        .where(Favorite.user_id == user_id)
+        .order_by(Favorite.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    result = await db.execute(stmt)
+    return list(result.all())
+
+
+#统计收藏数量
+async def count_by_user(db: AsyncSession, user_id: int) -> int:
+    # 只统计收藏记录本身，不受商品删除影响
+    stmt = select(func.count()).select_from(Favorite).where(Favorite.user_id == user_id)
+    return await db.scalar(stmt)

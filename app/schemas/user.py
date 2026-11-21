@@ -23,8 +23,8 @@ class UserOut(BaseModel):
 # 用户修改个人资料的请求体（入参）
 class UserUpdateRequest(BaseModel):
     # None 代表不传这个字段就不更新；Field 加校验
-    nickname: str | None = Field(None, max_length=32)  # 最多32个字
-    avatar: str | None = Field(None, max_length=255)  # 头像链接长度限制
-    bio: str | None = Field(None, max_length=200)  # 简介最多200字
+    nickname: str | None = Field(None, max_length=32, description="昵称")   # 最多32个字
+    avatar: str | None = Field(None, max_length=255, description="头像URL") # 头像链接长度限制
+    bio: str | None = Field(None, max_length=200, description="个人简介")    # 简介最多200字
 
 
