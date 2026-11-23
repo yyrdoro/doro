@@ -1,9 +1,11 @@
 from datetime import datetime  # 导入时间类，用于更新登录时间
+from typing import cast
 
-from sqlalchemy import select  # 导入sqlalchemy查询构造器
+from sqlalchemy import select, update  # 导入sqlalchemy查询构造器
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession  # 异步数据库会话类型
 
-from app.models.user import User  # 导入用户数据库模型
+from app.models.user import RefreshToken, User  # 导入用户数据库模型
 
 
 # 根据id查询单个用户，软删除的数据不查出来
@@ -57,3 +59,14 @@ async def create(
 async def update_last_login(db: AsyncSession, user: User, when: datetime) -> None:
     user.last_login_at = when  # 直接修改模型对象属性，ORM自动识别变更
     await db.flush()  # 把修改刷到数据库缓冲区，等待统一commit
+
+
+# 撤销该用户所有未撤销的 refresh token（改密踢下线）
+async def revoke_all_refresh_tokens(db: AsyncSession, user_id: int) -> int:
+    stmt = (
+        update(RefreshToken)
+        .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=datetime.now())
+    )
+    result = await db.execute(stmt)
+    return cast(CursorResult, result).rowcount or 0

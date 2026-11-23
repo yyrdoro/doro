@@ -1,8 +1,11 @@
 from fastapi import APIRouter
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.exceptions import BadRequestError
 from app.core.responses import ok
-from app.schemas.user import UserOut, UserUpdateRequest
+from app.core.security import hash_password, verify_password
+from app.crud import user as user_crud
+from app.schemas.user import ChangePasswordRequest, UserOut, UserUpdateRequest
 
 router = APIRouter(prefix="/users", tags=["用户"])
 
@@ -15,3 +18,18 @@ async def update_me(payload: UserUpdateRequest, user: CurrentUser, db: DbSession
                                     # 后续 `flush/commit` 会把这些修改同步到数据库
     await db.flush()
     return ok(UserOut.model_validate(user), message="修改成功")
+
+
+@router.put("/me/password", summary="修改密码")
+async def change_password(payload: ChangePasswordRequest, user: CurrentUser, db: DbSession):
+    if not verify_password(payload.old_password, user.password_hash):
+        raise BadRequestError("旧密码不正确")
+    if payload.old_password == payload.new_password:
+        raise BadRequestError("新密码不能与旧密码相同")
+
+    user.password_hash = hash_password(payload.new_password)
+    # 改密即踢下线：撤销所有设备上的 refresh token
+    revoked = await user_crud.revoke_all_refresh_tokens(db, user.id)
+    await db.flush()
+
+    return ok({"revoked_tokens": revoked}, message="密码已修改，请重新登录")

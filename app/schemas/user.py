@@ -1,6 +1,7 @@
+import re
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 # 查询用户、返回给前端用的模型
@@ -28,3 +29,17 @@ class UserUpdateRequest(BaseModel):
     bio: str | None = Field(None, max_length=200, description="个人简介")    # 简介最多200字
 
 
+PASSWORD_RE = re.compile(r"^[\x21-\x7E]{8,24}$")  # 与 auth.py 保持一致（复制而非 import，避免循环导入）
+
+
+# 修改密码请求体（入参）
+class ChangePasswordRequest(BaseModel):
+    old_password: str = Field(description="当前密码，8-24 位")
+    new_password: str = Field(description="新密码，8-24 位，仅字母数字英文符号")
+
+    @field_validator("old_password", "new_password")  # 新旧密码用同一套规则，避免"登录严格、改密宽松"
+    @classmethod
+    def _check_password(cls, v: str) -> str:
+        if not PASSWORD_RE.match(v):
+            raise ValueError("密码需 8-24 位，只能包含字母、数字和英文符号")
+        return v

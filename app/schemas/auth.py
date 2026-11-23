@@ -16,10 +16,15 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")  # 简易邮箱正则，禁
 #`[^...]` ：否定字符集，不能是里面的字符
 #+@ :必须用一个@
 
+PASSWORD_RE = re.compile(r"^[\x21-\x7E]{8,24}$")  # 密码正则：8-24 位，只允许可见 ASCII
+#`\x21-\x7E`：ASCII 可打印字符范围（! 到 ~），即字母、数字、英文符号
+#  不含空格（0x20），也不含中文等非 ASCII 字符
+#`{8,24}`：长度 8 到 24 位（上限是产品规则；bcrypt 的 72 字节上限在这里不可能触发）
+
 
 class RegisterRequest(BaseModel):  # 注册入参模型
     username: str = Field(description="3-32 位，字母开头，仅字母数字下划线")
-    password: str = Field(min_length=8, max_length=64, description="8-64 位")
+    password: str = Field(description="8-24 位，仅字母数字英文符号")
     email: str | None = Field(None, description="可选邮箱")
     nickname: str | None = Field(None, max_length=32)
 
@@ -34,12 +39,11 @@ class RegisterRequest(BaseModel):  # 注册入参模型
             raise ValueError("用户名需 3-32 位，字母开头，仅字母数字下划线")  #ValueError:值异常
         return v
 
-    @field_validator("password")  # 密码字节长度校验，适配bcrypt 72字节上限
+    @field_validator("password")  # 密码规则：8-24 位，且只能是可见 ASCII（禁中文、禁空格）
     @classmethod
-    def _check_pw_bytes(cls, v: str) -> str:
-        if len(v.encode("utf-8")) > 72:
-            #`.encode("utf-8")`：把 Python 字符串，按照 utf-8规则转成bytes字节串
-            raise ValueError("密码最多 72 字节（中文约 24 个字）")
+    def _check_password(cls, v: str) -> str:
+        if not PASSWORD_RE.match(v):
+            raise ValueError("密码需 8-24 位，只能包含字母、数字和英文符号")
         return v
 
     @field_validator("email")
@@ -52,7 +56,14 @@ class RegisterRequest(BaseModel):  # 注册入参模型
 
 class LoginRequest(BaseModel):  # 登录入参模型
     username: str
-    password: str
+    password: str = Field(description="8-24 位，仅字母数字英文符号")
+
+    @field_validator("password")  # 和注册保持同一套规则（目前没有历史用户，不存在兼容问题）
+    @classmethod
+    def _check_password(cls, v: str) -> str:
+        if not PASSWORD_RE.match(v):
+            raise ValueError("密码需 8-24 位，只能包含字母、数字和英文符号")
+        return v
 
 
 class TokenPair(BaseModel):  # 双token返回模型
