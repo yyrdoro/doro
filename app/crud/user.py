@@ -69,4 +69,4 @@ async def revoke_all_refresh_tokens(db: AsyncSession, user_id: int) -> int:
         .values(revoked_at=datetime.now())
     )
     result = await db.execute(stmt)
-    return cast(CursorResult, result).rowcount or 0
+    return cast(CursorResult, result).rowcount or 0  #在没有匹配行、没有更新任何数据时`rowcount`可能返回`None`,所以在None时传0
