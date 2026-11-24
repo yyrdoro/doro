@@ -1,7 +1,9 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import cast
 
 from sqlalchemy import func, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import ItemStatus
@@ -160,6 +162,24 @@ async def get_by_id(db: AsyncSession, item_id: int) -> Item | None:
     return await db.scalar(stmt)
 
 
+
+
+#CAS 乐观锁锁定商品
+async def lock_by_cas(db: AsyncSession, item_id: int, expected_version: int) -> bool:
+    """乐观锁：只有 status=on_sale 且 version 没变时，才能把商品锁定。"""
+    stmt = (
+        update(Item)
+        .where(
+            Item.id == item_id,
+            Item.status == ItemStatus.ON_SALE,
+            Item.version == expected_version,
+        )
+        .values(status=ItemStatus.LOCKED, version=Item.version + 1)
+    )
+    result = await db.execute(stmt)
+    return (cast(CursorResult, result).rowcount or 0) > 0  #返回 `True` = 锁定成功；`False` = 失败
+    #`cast`：语法：cast(目标类型, 变量)，类型强转，只是给类型检查器看的，运行时无效果（告诉类型检查器：`result` 就是 `CursorResult` 类型）
+    # `CursorResult`：`CursorResult` 是 SQLAlchemy 同步 `execute()` 执行update / delete / insert这类增改删语句返回的结果对象，它包装了底层数据库驱动的 cursor（游标）
 
 
 
