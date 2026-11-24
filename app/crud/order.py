@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.order import Order, OrderStatusLog
@@ -61,3 +61,53 @@ async def log_status(
         )
     )
     await db.flush()
+
+
+
+
+# 组装查询条件的函数，把不为None的筛选条件放进条件列表
+def _filters(
+    *, buyer_id: int | None = None, seller_id: int | None = None, status: str | None = None
+) -> list:
+    conds = []
+    if buyer_id is not None:
+        conds.append(Order.buyer_id == buyer_id)  # 筛选买家
+    if seller_id is not None:
+        conds.append(Order.seller_id == seller_id)  # 筛选卖家
+    if status is not None:
+        conds.append(Order.status == status)  # 筛选订单状态
+    return conds
+
+# 分页查询订单列表
+async def list_orders(
+    db: AsyncSession,
+    *,
+    buyer_id: int | None = None,
+    seller_id: int | None = None,
+    status: str | None = None,
+    offset: int = 0,  # 跳过多少条
+    limit: int = 10,  # 一页拿多少条
+) -> list[Order]:
+    stmt = (
+        select(Order)
+        .where(*_filters(buyer_id=buyer_id, seller_id=seller_id, status=status))
+        .order_by(Order.id.desc())     # 主键倒序=下单时间倒序，且能走索引 (按id倒序，新订单在最前面；id主键自带索引，查询快)
+        .offset(offset)
+        .limit(limit)
+    )
+    return list((await db.scalars(stmt)).all())
+
+# 统计符合条件的总条数（分页必须，用来算总页数）
+async def count_orders(
+    db: AsyncSession,
+    *,
+    buyer_id: int | None = None,
+    seller_id: int | None = None,
+    status: str | None = None,
+) -> int:
+    stmt = (
+        select(func.count())
+        .select_from(Order)
+        .where(*_filters(buyer_id=buyer_id, seller_id=seller_id, status=status))
+    )
+    return (await db.execute(stmt)).scalar_one()
