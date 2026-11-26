@@ -182,4 +182,13 @@ async def lock_by_cas(db: AsyncSession, item_id: int, expected_version: int) -> 
     # `CursorResult`：`CursorResult` 是 SQLAlchemy 同步 `execute()` 执行update / delete / insert这类增改删语句返回的结果对象，它包装了底层数据库驱动的 cursor（游标）
 
 
-
+#取消订单 / 订单超时后，把锁定的商品恢复为在售
+async def unlock(db: AsyncSession, item_id: int) -> bool:
+    """取消/超时后把商品放回在售。只有 locked 才需要恢复。"""
+    stmt = (
+        update(Item)
+        .where(Item.id == item_id, Item.status == ItemStatus.LOCKED)
+        .values(status=ItemStatus.ON_SALE, version=Item.version + 1)
+    )
+    result = await db.execute(stmt)
+    return (cast(CursorResult, result).rowcount or 0) > 0

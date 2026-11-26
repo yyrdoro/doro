@@ -125,3 +125,14 @@ async def mark_paid(db: AsyncSession, order_id: int) -> bool:
     )
     result = await db.execute(stmt)
     return (cast(CursorResult, result).rowcount or 0) > 0
+
+
+#CAS原子更新订单为已取消：只有订单当前状态等于 from_status 才更新成功
+async def mark_cancelled(db: AsyncSession, order_id: int, from_status: str, reason: str | None) -> bool:
+    stmt = (
+        update(Order)
+        .where(Order.id == order_id, Order.status == from_status)
+        .values(status=OrderStatus.CANCELLED, cancelled_at=datetime.now(), cancel_reason=reason)
+    )
+    result = await db.execute(stmt)
+    return (cast(CursorResult, result).rowcount or 0) > 0

@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import PaymentStatus
@@ -16,3 +17,10 @@ async def create(db: AsyncSession, *, order_id: int, channel: str, amount, trade
     db.add(payment)
     await db.flush()
     return payment
+
+
+#将订单对应的支付记录更新为已退款
+async def mark_refunded(db: AsyncSession, order_id: int) -> None:
+    await db.execute(
+        update(Payment).where(Payment.order_id == order_id).values(status=PaymentStatus.REFUNDED)
+    )

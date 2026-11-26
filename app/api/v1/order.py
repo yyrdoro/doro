@@ -13,7 +13,7 @@ from app.crud import payment as payment_crud
 from app.crud import wallet as wallet_crud
 from app.models.enums import ItemStatus, OrderStatus, PaymentStatus, WalletTxType
 from app.models.order import Order
-from app.schemas.order import OrderCreateOut, OrderCreateRequest, OrderDetailOut, OrderListItemOut
+from app.schemas.order import OrderCancelRequest, OrderCreateOut, OrderCreateRequest, OrderDetailOut, OrderListItemOut
 
 router = APIRouter(prefix="/orders", tags=["订单"])
 
@@ -222,3 +222,56 @@ async def pay_order(order_id: int, user: CurrentUser, db: DbSession):
                "balance": money(wallet.balance)}, message="支付成功")
 
 
+@router.post("/{order_id}/cancel", summary="取消订单")
+async def cancel_order(
+    order_id: int, payload: OrderCancelRequest, user: CurrentUser, db: DbSession
+):
+    #根据订单主键查订单
+    order = await db.get(Order, order_id)
+    if order is None or order.buyer_id != user.id:
+        raise NotFoundError("订单不存在")
+
+    #幂等：已经取消，直接返回成功，不继续走退款、解锁流程
+    if order.status == OrderStatus.CANCELLED:
+        return ok({"status": OrderStatus.CANCELLED, "refunded": False}, message="订单已取消")
+
+    # 白名单：只有待支付、待发货才允许取消
+    if order.status not in (OrderStatus.PENDING_PAYMENT, OrderStatus.PENDING_SHIPMENT):
+        raise ConflictError("当前状态不允许取消")
+
+    paid = order.status == OrderStatus.PENDING_SHIPMENT
+    from_status = order.status
+
+    # CAS 抢状态，和支付互斥,防止并发支付+取消同时成功
+    if not await order_crud.mark_cancelled(db, order.id, from_status, payload.reason):
+        raise ConflictError("订单状态已变更，请刷新后重试")
+
+    # 已支付的要退款给买家（卖家从没收到过钱，不用动卖家）
+    balance = None
+    # 如果是已支付订单：执行退款逻辑
+    if paid:
+        # add_balanceCAS原子累加
+        await wallet_crud.add_balance(db, user.id, order.amount)
+        wallet = await wallet_crud.get_by_user_id(db, user.id)
+        await db.refresh(wallet)      #下一次刷新查询，防止特殊情况读到旧值
+        balance = money(wallet.balance) #返回前端
+        # 创建退款流水
+        await wallet_crud.create_transaction(
+            db, wallet_id=wallet.id, tx_type=WalletTxType.REFUND,
+            amount=order.amount, balance_after=wallet.balance,
+            biz_type="order", biz_id=order.id,
+        )
+        # 标记支付记录为已退款
+        await payment_crud.mark_refunded(db, order.id)
+
+    # 商品放回在售
+    await item_crud.unlock(db, order.item_id)
+    # 写入订单状态变更日志，便于排查
+    await order_crud.log_status(
+        db, order_id=order.id, from_status=from_status,
+        to_status=OrderStatus.CANCELLED, operator_id=user.id,
+        remark=payload.reason or "买家取消",
+    )
+
+    return ok({"status": OrderStatus.CANCELLED, "refunded": paid, "balance": balance},
+              message="取消成功" + ("，已退款" if paid else ""))

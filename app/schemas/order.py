@@ -46,3 +46,8 @@ class OrderDetailOut(BaseModel):
     cancelled_at: datetime | None = Field(default=None, description="订单取消时间")
     cancel_reason: str | None = Field(default=None, description="取消原因")
     created_at: datetime = Field(description="订单创建时间")
+
+
+#取消订单的入参模型
+class OrderCancelRequest(BaseModel):
+    reason: str | None = Field(None, max_length=200, description="取消原因")
