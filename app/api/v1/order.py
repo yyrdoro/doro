@@ -275,3 +275,32 @@ async def cancel_order(
 
     return ok({"status": OrderStatus.CANCELLED, "refunded": paid, "balance": balance},
               message="取消成功" + ("，已退款" if paid else ""))
+
+
+
+@router.post("/{order_id}/ship", summary="卖家发货")
+async def ship_order(order_id: int, user: CurrentUser, db: DbSession):
+    # 根据主键查询订单
+    order = await db.get(Order, order_id)
+    # 权限校验：订单不存在 或者 当前登录用户不是卖家，统一返回404，不泄露订单存在性
+    if order is None or order.seller_id != user.id:
+        raise NotFoundError("订单不存在")
+    # 幂等：已经是已发货状态，直接返回成功，不再往下执行
+    if order.status == OrderStatus.SHIPPED:
+        return ok({"status": OrderStatus.SHIPPED}, message="已发货")
+    # 状态白名单校验：只能【待发货】才可以发货
+    if order.status != OrderStatus.PENDING_SHIPMENT:
+        raise ConflictError("当前状态不允许发货")
+    # CAS原子更新，防止并发下状态被别人改动（比如同时取消、同时发货）
+    if not await order_crud.mark_shipped(db, order.id, OrderStatus.PENDING_SHIPMENT):
+        raise ConflictError("订单状态已变更，请刷新后重试")
+    # 写入订单状态变更日志，用于追溯
+    await order_crud.log_status(
+        db,
+        order_id=order.id,
+        from_status=OrderStatus.PENDING_SHIPMENT,
+        to_status=OrderStatus.SHIPPED,
+        operator_id=user.id,
+        remark="卖家发货",
+    )
+    return ok({"status": OrderStatus.SHIPPED}, message="发货成功")
