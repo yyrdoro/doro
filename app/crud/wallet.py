@@ -1,6 +1,8 @@
 from datetime import datetime
+from typing import cast
 
 from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import WalletTxType
@@ -38,16 +40,27 @@ async def get_transaction_by_key(db: AsyncSession, wallet_id: int, key: str) -> 
 
 #创建一条钱包流水记录
 async def create_transaction(
-    db: AsyncSession, *, wallet_id: int, amount, balance_after, idempotency_key: str
+    db: AsyncSession, *, wallet_id: int, tx_type: str, amount, balance_after,
+    idempotency_key: str | None = None, biz_type: str | None = None, biz_id: int | None = None,  #biz_type:业务分类,biz_id:关联业务 id，比如订单 id
 ) -> WalletTransaction:
     tx = WalletTransaction(
-        wallet_id=wallet_id,
-        type=WalletTxType.RECHARGE,
-        amount=amount,
-        balance_after=balance_after,
-        idempotency_key=idempotency_key,
+        wallet_id=wallet_id, type=tx_type, amount=amount, balance_after=balance_after,
+        idempotency_key=idempotency_key, biz_type=biz_type, biz_id=biz_id,
         created_at=datetime.now(),
     )
     db.add(tx)
     await db.flush()
     return tx
+
+
+
+#原子 SQL 更新扣款
+async def deduct_balance(db: AsyncSession, user_id: int, amount) -> bool:
+    """扣款：WHERE balance >= amount 保证不会扣成负数，并发下也安全。"""
+    stmt = (
+        update(Wallet)
+        .where(Wallet.user_id == user_id, Wallet.balance >= amount)
+        .values(balance=Wallet.balance - amount)
+    )
+    result = await db.execute(stmt)
+    return (cast(CursorResult, result).rowcount or 0) > 0  # cast：类型强制转换，告诉IDE result是CursorResult，有rowcount属性

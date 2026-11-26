@@ -5,6 +5,7 @@ from app.core.exceptions import BadRequestError, NotFoundError
 from app.core.money import money
 from app.core.responses import ok
 from app.crud import wallet as wallet_crud
+from app.models.enums import WalletTxType
 from app.schemas.wallet import RechargeRequest
 
 router = APIRouter(prefix="/wallet", tags=["钱包"])
@@ -42,6 +43,7 @@ async def recharge(
     tx = await wallet_crud.create_transaction(
         db,
         wallet_id=wallet.id,
+        tx_type=WalletTxType.RECHARGE,
         amount=payload.amount,
         balance_after=wallet.balance,
         idempotency_key=idempotency_key,

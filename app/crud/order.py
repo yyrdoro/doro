@@ -1,9 +1,11 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import cast
 
-from sqlalchemy import func, select
+from sqlalchemy import CursorResult, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.enums import OrderStatus
 from app.models.order import Order, OrderStatusLog
 
 
@@ -111,3 +113,15 @@ async def count_orders(
         .where(*_filters(buyer_id=buyer_id, seller_id=seller_id, status=status))
     )
     return (await db.execute(stmt)).scalar_one()
+
+
+#状态 CAS 原子更新(更新订单状态到待发货)
+async def mark_paid(db: AsyncSession, order_id: int) -> bool:
+    """CAS：只有仍处于待支付时才能改成待发货，防并发重复支付。"""
+    stmt = (
+        update(Order)
+        .where(Order.id == order_id, Order.status == OrderStatus.PENDING_PAYMENT)
+        .values(status=OrderStatus.PENDING_SHIPMENT, paid_at=datetime.now())
+    )
+    result = await db.execute(stmt)
+    return (cast(CursorResult, result).rowcount or 0) > 0

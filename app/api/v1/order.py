@@ -9,7 +9,9 @@ from app.core.money import money
 from app.core.responses import ok
 from app.crud import item as item_crud
 from app.crud import order as order_crud
-from app.models.enums import ItemStatus, OrderStatus
+from app.crud import payment as payment_crud
+from app.crud import wallet as wallet_crud
+from app.models.enums import ItemStatus, OrderStatus, PaymentStatus, WalletTxType
 from app.models.order import Order
 from app.schemas.order import OrderCreateOut, OrderCreateRequest, OrderDetailOut, OrderListItemOut
 
@@ -168,3 +170,55 @@ async def get_order_detail(order_id: int, user: CurrentUser, db: DbSession):
         "cancel_reason": order.cancel_reason,
         "created_at": order.created_at,
     }))
+
+
+
+@router.post("/{order_id}/pay", summary="支付订单（模拟支付）")
+async def pay_order(order_id: int, user: CurrentUser, db: DbSession):
+    # 1. 根据订单id查询订单
+    order = await db.get(Order, order_id)
+    # 权限+存在性校验：订单不存在 或者 下单人不是当前登录买家
+    if order is None or order.buyer_id != user.id:
+        raise NotFoundError("订单不存在")
+    # 校验订单状态：不是待支付，不能支付
+    if order.status != OrderStatus.PENDING_PAYMENT:
+        raise ConflictError("订单当前状态不可支付")
+    # 校验订单是否过期
+    if order.expire_at is not None and order.expire_at < datetime.now():
+        raise ConflictError("订单已超时，请重新下单")
+
+    # ① 先抢订单状态（CAS），并发下只有一个请求能成功(防止多付款)
+    if not await order_crud.mark_paid(db, order.id):
+        raise ConflictError("订单状态已变更，请刷新后重试")
+
+    # ② 再扣款：余额不足会更新 0 行 → 抛异常 → 整个事务回滚（连上面的状态变更一起撤销）
+    # 整条路由函数共用同一个 `db`（AsyncSession），并且是靠依赖注入的自动事务机制：
+    # 同一个请求里的所有 await db.xxx，都属于同一个数据库事务；只要任意地方抛异常，最后自动 rollback。
+    if not await wallet_crud.deduct_balance(db, user.id, order.amount):
+        raise ConflictError("余额不足，请先充值")
+
+    # 扣款成功后，重新获取钱包最新余额
+    wallet = await wallet_crud.get_by_user_id(db, user.id)
+    await db.refresh(wallet)
+
+    # 支付记录
+    await payment_crud.create(
+        db, order_id=order.id, channel="mock", amount=order.amount,
+        trade_no=f"MOCK{secrets.randbelow(10**12):012d}",
+    )
+    # 钱包流水
+    await wallet_crud.create_transaction(
+        db, wallet_id=wallet.id, tx_type=WalletTxType.PAYMENT,
+        amount=-order.amount, balance_after=wallet.balance,
+        biz_type="order", biz_id=order.id,
+    )
+    # 状态变更日志
+    await order_crud.log_status(
+        db, order_id=order.id, from_status=OrderStatus.PENDING_PAYMENT,
+        to_status=OrderStatus.PENDING_SHIPMENT, operator_id=user.id, remark="支付成功",
+    )
+
+    return ok({"order_no": order.order_no, "status": OrderStatus.PENDING_SHIPMENT,
+               "balance": money(wallet.balance)}, message="支付成功")
+
+
