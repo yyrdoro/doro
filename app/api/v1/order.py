@@ -11,8 +11,9 @@ from app.crud import item as item_crud
 from app.crud import order as order_crud
 from app.crud import payment as payment_crud
 from app.crud import wallet as wallet_crud
-from app.models.enums import ItemStatus, OrderStatus, PaymentStatus, WalletTxType
+from app.models.enums import ItemStatus, OrderStatus, WalletTxType
 from app.models.order import Order
+from app.models.user import Wallet
 from app.schemas.order import OrderCancelRequest, OrderCreateOut, OrderCreateRequest, OrderDetailOut, OrderListItemOut
 
 router = APIRouter(prefix="/orders", tags=["订单"])
@@ -47,6 +48,10 @@ async def create_order(
         raise BadRequestError("不能购买自己发布的商品")
     if item.status != ItemStatus.ON_SALE:   # 见下方说明
         raise ConflictError("商品已被锁定或已售出")
+    # 二手单件：库存固定为 1。若数据被手工改成多件，直接拒绝，
+    # 否则"卖出一件即 sold"会把剩余库存丢掉
+    if item.stock != 1:
+        raise ConflictError("多件商品暂不支持下单")
 
     #乐观锁抢商品：version 变了或状态变了都会失败
     if not await item_crud.lock_by_cas(db, item.id, item.version):  #锁定失败
@@ -304,3 +309,56 @@ async def ship_order(order_id: int, user: CurrentUser, db: DbSession):
         remark="卖家发货",
     )
     return ok({"status": OrderStatus.SHIPPED}, message="发货成功")
+
+
+
+
+@router.post("/{order_id}/confirm", summary="确认收货")
+async def confirm_order(order_id: int, user: CurrentUser, db: DbSession):
+    # 查订单 + 权限校验：只能买家本人确认
+    order = await db.get(Order, order_id)
+    if order is None or order.buyer_id != user.id:
+        raise NotFoundError("订单不存在")
+
+    # 幂等：已经完成直接返回，不执行结算、商品标记等逻辑
+    if order.status == OrderStatus.COMPLETED:
+        return ok({"status": OrderStatus.COMPLETED}, message="已确认收货")
+
+    # 状态校验：只能【已发货】才能确认收货
+    if order.status != OrderStatus.SHIPPED:
+        raise ConflictError("当前状态不允许确认收货")
+
+    # ① CAS原子修改订单为已完成，防止并发冲突
+    if not await order_crud.mark_completed(db, order.id, OrderStatus.SHIPPED):
+        raise ConflictError("订单状态已变更，请刷新后重试")
+
+    # ② 结算资金：给卖家加余额（担保交易，确认收货才打款）
+    if not await wallet_crud.credit(db, order.seller_id, order.amount):
+        # credit返回False：卖家没有钱包，直接新建钱包，初始余额就是这笔收入
+        db.add(Wallet(user_id=order.seller_id, balance=order.amount))
+        await db.flush()
+
+    # 查出卖家钱包，刷新拿到最新余额，用来填交易流水balance_after
+    seller_wallet = await wallet_crud.get_by_user_id(db, order.seller_id)
+    await db.refresh(seller_wallet)
+
+    # 写入收入流水
+    await wallet_crud.create_transaction(
+        db, wallet_id=seller_wallet.id, tx_type=WalletTxType.INCOME,
+        amount=order.amount, balance_after=seller_wallet.balance,
+        biz_type="order", biz_id=order.id,
+    )
+
+    # ③ 二手单件商品：标记为已售出，不再可交易
+    await item_crud.mark_sold(db, order.item_id)
+
+    # 写入订单状态变更日志
+    await order_crud.log_status(
+        db, order_id=order.id, from_status=OrderStatus.SHIPPED,
+        to_status=OrderStatus.COMPLETED, operator_id=user.id, remark="买家确认收货",
+    )
+    return ok({
+        "status": OrderStatus.COMPLETED,
+        "seller_income": money(order.amount),
+        "seller_balance": money(seller_wallet.balance),
+    }, message="交易完成")

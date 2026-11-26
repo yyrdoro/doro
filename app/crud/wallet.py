@@ -64,3 +64,9 @@ async def deduct_balance(db: AsyncSession, user_id: int, amount) -> bool:
     )
     result = await db.execute(stmt)
     return (cast(CursorResult, result).rowcount or 0) > 0  # cast：类型强制转换，告诉IDE result是CursorResult，有rowcount属性
+
+#给用户加钱。返回 False 表示没有钱包（调用方负责补建）。
+async def credit(db: AsyncSession, user_id: int, amount) -> bool:
+    stmt = update(Wallet).where(Wallet.user_id == user_id).values(balance=Wallet.balance + amount)
+    result = await db.execute(stmt)
+    return (cast(CursorResult, result).rowcount or 0) > 0

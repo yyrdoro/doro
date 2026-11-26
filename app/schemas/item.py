@@ -84,6 +84,5 @@ class ItemUpdateRequest(BaseModel):
     price: Decimal | None = Field(None, gt=0, max_digits=12, decimal_places=2) # 售价，大于0，最多2位小数
     original_price: Decimal | None = Field(None, gt=0, max_digits=12, decimal_places=2) # 原价
     condition_level: ItemCondition | None = None # 成色枚举（全新/九成新这类）
-    stock: int | None = Field(None, ge=1, le=999) # 库存 1~999
 
 

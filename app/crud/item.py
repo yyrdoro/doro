@@ -192,3 +192,14 @@ async def unlock(db: AsyncSession, item_id: int) -> bool:
     )
     result = await db.execute(stmt)
     return (cast(CursorResult, result).rowcount or 0) > 0
+
+
+#CAS原子标记商品为【已售出】
+async def mark_sold(db: AsyncSession, item_id: int) -> bool:
+    stmt = (
+        update(Item)
+        .where(Item.id == item_id, Item.status == ItemStatus.LOCKED)
+        .values(status=ItemStatus.SOLD, version=Item.version + 1)
+    )
+    result = await db.execute(stmt)
+    return (cast(CursorResult, result).rowcount or 0) > 0
