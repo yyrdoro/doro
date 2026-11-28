@@ -1,0 +1,173 @@
+import uuid
+
+from helpers import create_item, create_order, db_exec, db_one, recharge, register
+
+
+async def _setup_pair(client):
+    seller_user, seller = await register(client, "seller01")
+    buyer_user, buyer = await register(client, "buyer01")
+    item = await create_item(client, seller, price="100.00")
+    return seller_user, seller, buyer_user, buyer, item
+
+
+async def test_full_flow_completes(client):
+    seller_user, seller, buyer_user, buyer, item = await _setup_pair(client)
+
+    order_resp = await create_order(client, buyer, item["id"])
+    assert order_resp.status_code == 201
+    order = order_resp.json()["data"]
+    assert order["status"] == "pending_payment"
+    assert order["amount"] == "100.00"
+
+    # 商品被锁
+    assert db_one("SELECT status FROM item WHERE id=%s", (item["id"],))[0] == "locked"
+
+    # 余额不足
+    assert (await client.post(f"/api/v1/orders/{order['id']}/pay", headers=buyer)).status_code == 409
+    # 订单状态没被改（事务回滚）
+    assert db_one("SELECT status FROM orders WHERE id=%s", (order["id"],))[0] == "pending_payment"
+
+    await recharge(client, buyer, "150.00")
+    paid = await client.post(f"/api/v1/orders/{order['id']}/pay", headers=buyer)
+    assert paid.status_code == 200
+    assert paid.json()["data"]["balance"] == "50.00"
+
+    shipped = await client.post(f"/api/v1/orders/{order['id']}/ship", headers=seller)
+    assert shipped.status_code == 200
+
+    confirmed = await client.post(f"/api/v1/orders/{order['id']}/confirm", headers=buyer)
+    assert confirmed.status_code == 200
+    assert confirmed.json()["data"]["status"] == "completed"
+    assert confirmed.json()["data"]["seller_income"] == "100.00"
+
+    # 终态：订单完成、商品已售、卖家到账
+    assert db_one("SELECT status FROM orders WHERE id=%s", (order["id"],))[0] == "completed"
+    assert db_one("SELECT status FROM item WHERE id=%s", (item["id"],))[0] == "sold"
+    assert str(db_one("SELECT balance FROM wallet WHERE user_id=%s", (seller_user["id"],))[0]) == "100.00"
+
+
+async def test_order_is_idempotent(client):
+    _, seller, _, buyer, item = await _setup_pair(client)
+    key = str(uuid.uuid4())
+
+    first = await create_order(client, buyer, item["id"], key=key)
+    second = await create_order(client, buyer, item["id"], key=key)
+    assert first.status_code == 201
+    assert second.status_code == 200
+    assert first.json()["data"]["order_no"] == second.json()["data"]["order_no"]
+    assert db_one("SELECT COUNT(*) FROM orders")[0] == 1
+
+
+async def test_cannot_buy_own_item(client):
+    _, seller, _, _, item = await _setup_pair(client)
+    resp = await create_order(client, seller, item["id"])
+    assert resp.status_code == 400
+
+
+async def test_second_buyer_blocked(client):
+    _, seller, _, buyer, item = await _setup_pair(client)
+    _, other = await register(client, "buyer02")
+    assert (await create_order(client, buyer, item["id"])).status_code == 201
+
+    resp = await create_order(client, other, item["id"])
+    assert resp.status_code == 409
+
+
+async def test_cancel_unpaid_restores_item(client):
+    _, seller, _, buyer, item = await _setup_pair(client)
+    order = (await create_order(client, buyer, item["id"])).json()["data"]
+
+    resp = await client.post(f"/api/v1/orders/{order['id']}/cancel", headers=buyer, json={"reason": "不想买了"})
+    assert resp.status_code == 200
+    assert resp.json()["data"]["refunded"] is False
+    assert db_one("SELECT status FROM item WHERE id=%s", (item["id"],))[0] == "on_sale"
+
+    # 幂等
+    again = await client.post(f"/api/v1/orders/{order['id']}/cancel", headers=buyer, json={})
+    assert again.status_code == 200
+
+
+async def test_cancel_paid_refunds_buyer(client):
+    _, seller, buyer_user, buyer, item = await _setup_pair(client)
+    order = (await create_order(client, buyer, item["id"])).json()["data"]
+    await recharge(client, buyer, "150.00")
+    await client.post(f"/api/v1/orders/{order['id']}/pay", headers=buyer)
+
+    resp = await client.post(f"/api/v1/orders/{order['id']}/cancel", headers=buyer, json={"reason": "买错了"})
+    assert resp.status_code == 200
+    assert resp.json()["data"]["refunded"] is True
+
+    balance = db_one("SELECT balance FROM wallet WHERE user_id=%s", (buyer_user["id"],))[0]
+    assert str(balance) == "150.00"
+    assert db_one("SELECT status FROM payment WHERE order_id=%s", (order["id"],))[0] == "refunded"
+    assert db_one("SELECT status FROM item WHERE id=%s", (item["id"],))[0] == "on_sale"
+
+
+async def test_expired_order_cannot_be_paid(client):
+    _, seller, _, buyer, item = await _setup_pair(client)
+    order = (await create_order(client, buyer, item["id"])).json()["data"]
+    await recharge(client, buyer, "150.00")
+    db_exec("UPDATE orders SET expire_at = NOW() - INTERVAL 1 MINUTE WHERE id=%s", (order["id"],))
+
+    resp = await client.post(f"/api/v1/orders/{order['id']}/pay", headers=buyer)
+    assert resp.status_code == 409
+
+
+async def test_ship_and_confirm_permissions(client):
+    _, seller, _, buyer, item = await _setup_pair(client)
+    order = (await create_order(client, buyer, item["id"])).json()["data"]
+
+    assert (await client.post(f"/api/v1/orders/{order['id']}/ship", headers=buyer)).status_code == 404
+    assert (await client.post(f"/api/v1/orders/{order['id']}/confirm", headers=seller)).status_code == 404
+    assert (await client.get(f"/api/v1/orders/{order['id']}")).status_code == 401
+
+
+async def test_order_detail_visibility(client):
+    _, seller, _, buyer, item = await _setup_pair(client)
+    _, stranger = await register(client, "stranger01")
+    order = (await create_order(client, buyer, item["id"])).json()["data"]
+
+    assert (await client.get(f"/api/v1/orders/{order['id']}", headers=buyer)).status_code == 200
+    assert (await client.get(f"/api/v1/orders/{order['id']}", headers=seller)).status_code == 200
+    assert (await client.get(f"/api/v1/orders/{order['id']}", headers=stranger)).status_code == 404
+
+
+async def test_order_lists_are_isolated(client):
+    _, seller, _, buyer, item = await _setup_pair(client)
+    await create_order(client, buyer, item["id"])
+
+    mine = await client.get("/api/v1/orders", headers=buyer)
+    assert mine.json()["data"]["total"] == 1
+
+    sold = await client.get("/api/v1/orders/sold", headers=seller)
+    assert sold.json()["data"]["total"] == 1
+
+    seller_as_buyer = await client.get("/api/v1/orders", headers=seller)
+    assert seller_as_buyer.json()["data"]["total"] == 0
+
+    filtered = await client.get("/api/v1/orders?status=pending_payment", headers=buyer)
+    assert filtered.json()["data"]["total"] == 1
+    invalid = await client.get("/api/v1/orders?status=abc", headers=buyer)
+    assert invalid.status_code == 422
+
+
+async def test_auto_cancel_job_is_idempotent(client):
+    from scripts.auto_cancel_expired import run_once
+
+    _, seller, _, buyer, item = await _setup_pair(client)
+    order = (await create_order(client, buyer, item["id"])).json()["data"]
+    db_exec("UPDATE orders SET expire_at = NOW() - INTERVAL 1 MINUTE WHERE id=%s", (order["id"],))
+
+    cancelled, _ = await run_once()
+    assert cancelled == 1
+    assert db_one("SELECT status FROM orders WHERE id=%s", (order["id"],))[0] == "cancelled"
+    assert db_one("SELECT status FROM item WHERE id=%s", (item["id"],))[0] == "on_sale"
+
+    # 再跑一次：不重复处理
+    cancelled_again, _ = await run_once()
+    assert cancelled_again == 0
+    logs = db_one(
+        "SELECT COUNT(*) FROM order_status_log WHERE order_id=%s AND remark LIKE '%%自动取消%%'",
+        (order["id"],),
+    )
+    assert logs[0] == 1
