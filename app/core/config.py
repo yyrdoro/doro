@@ -19,6 +19,7 @@ class Settings(BaseSettings):  # 定义配置类，继承BaseSettings，自动�
     ENV: Literal["dev", "test", "prod"] = "dev"  # 运行环境，只能是dev开发/test测试/prod生产，默认dev
     DEBUG: bool = True  # 调试开关，True时FastAPI会展示详细报错堆栈，生产环境必须关闭
     API_V1_PREFIX: str = "/api/v1"  # 接口统一前缀，用来区分版本，所有v1接口都会带上这个前缀
+    # 本地开发默认值；生产/CI 必须用环境变量 DATABASE_URL 覆盖（不要依赖这个默认口令）
     DATABASE_URL: str = "mysql+aiomysql://root:123456@127.0.0.1:3306/secondhand_dev?charset=utf8mb4"  # 异步数据库连接串，aiomysql驱动，连接本地mysql的开发库
     DB_ECHO: bool = False  # 是否打印SQL语句，开发可以改成True看执行的SQL，生产关掉
     DB_POOL_SIZE: int = 10  # 数据库连接池常驻连接数量，控制同时保持的连接数

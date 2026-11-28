@@ -38,6 +38,10 @@ include = ["app*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# 所有用例共用一个 event loop：连接池里的连接是绑 loop 的，
+# 每个用例换 loop 会导致 "Event loop is closed" / NoneType 报错
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
 
 [tool.ruff]

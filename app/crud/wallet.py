@@ -5,7 +5,7 @@ from sqlalchemy import select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.enums import WalletTxType
+#from app.models.enums import WalletTxType
 from app.models.user import Wallet, WalletTransaction
 
 
