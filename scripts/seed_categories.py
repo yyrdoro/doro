@@ -3,19 +3,15 @@
 连接串优先读环境变量 DATABASE_URL（与 app/core/config.py 一致），
 本地回退到开发库默认值。
 """
-import os
 from urllib.parse import urlparse
 
 import pymysql
 
+from app.core.config import settings
+
 NAMES = ["数码", "图书", "服饰", "运动", "家居", "乐器", "其他"]
 
-_url = urlparse(
-    os.environ.get(
-        "DATABASE_URL",
-        "mysql+aiomysql://root:123456@127.0.0.1:3306/secondhand_dev?charset=utf8mb4",
-    )
-)
+_url = urlparse(settings.DATABASE_URL)
 
 conn = pymysql.connect(
     host=_url.hostname or "127.0.0.1",

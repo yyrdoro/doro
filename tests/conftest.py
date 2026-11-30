@@ -3,16 +3,39 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
-# ⚠️ 必须在 import app.* 之前设置，settings 在 import 时就固定了。
-# 测试库连接串优先读环境变量（CI 用 secrets 注入），本地回退到默认值。
-TEST_DATABASE_URL = os.environ.get(
-    "TEST_DATABASE_URL",
-    "mysql+aiomysql://root:123456@127.0.0.1:3306/secondhand_test?charset=utf8mb4",
-)
-os.environ.setdefault("TEST_DATABASE_URL", TEST_DATABASE_URL)   # 给 helpers.py 复用
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class _Env(BaseSettings):
+    """只读 .env 里的连接串；不 import app.core.config，避免污染全局 settings 单例。"""
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    DATABASE_URL: str = ""
+    TEST_DATABASE_URL: str = ""
+    JWT_SECRET: str = ""
+
+
+_env = _Env()
+_dev_url = os.environ.get("DATABASE_URL") or _env.DATABASE_URL
+_test_url = os.environ.get("TEST_DATABASE_URL") or _env.TEST_DATABASE_URL
+
+if not _test_url:
+    if not _dev_url:
+        raise RuntimeError(
+            "未找到数据库连接串：请复制 .env.example 为 .env 并填写 DATABASE_URL，"
+            "或设置环境变量 TEST_DATABASE_URL"
+        )
+    # 没有单独的测试库地址时：复用开发库的凭据，只把库名换成 secondhand_test
+    _test_url = urlparse(_dev_url)._replace(path="/secondhand_test").geturl()
+
+# ⚠️ 必须在 import app.* 之前设置，settings 在 import 时就固定了
+TEST_DATABASE_URL = _test_url
+os.environ.setdefault("TEST_DATABASE_URL", _test_url)   # 给 helpers.py 复用
 os.environ["ENV"] = "test"
-os.environ["DATABASE_URL"] = TEST_DATABASE_URL
-os.environ.setdefault("JWT_SECRET", "test-secret-key-0123456789abcdef0123456789abcdef")
+os.environ["DATABASE_URL"] = _test_url
+if not (os.environ.get("JWT_SECRET") or _env.JWT_SECRET):
+    os.environ["JWT_SECRET"] = "pytest-only-secret-not-a-real-key"
 
 # 让 `from helpers import ...` 可用（tests/ 不是包的根）
 sys.path.insert(0, str(Path(__file__).resolve().parent))

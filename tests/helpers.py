@@ -8,13 +8,11 @@ import pymysql
 
 DEFAULT_PASSWORD = "Passw0rd!"
 
-# 与 conftest.py 用同一个来源：环境变量优先，本地回退默认值
-_url = urlparse(
-    os.environ.get(
-        "TEST_DATABASE_URL",
-        "mysql+aiomysql://root:123456@127.0.0.1:3306/secondhand_test?charset=utf8mb4",
-    )
-)
+# conftest.py 会在导入本模块前设置好 TEST_DATABASE_URL（来源是 .env 或环境变量）
+_raw_url = os.environ.get("TEST_DATABASE_URL")
+if not _raw_url:
+    raise RuntimeError("TEST_DATABASE_URL 未设置：请通过 pytest 运行（conftest 会注入）")
+_url = urlparse(_raw_url)
 DB_KW = dict(
     host=_url.hostname or "127.0.0.1",
     port=_url.port or 3306,
