@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +12,7 @@ from app.core.security import (
     sha256,
     verify_password,  # 校验密码
 )
+from app.core.time import utcnow
 from app.crud import user as user_crud  # 导入刚才写的用户crud函数
 from app.models.enums import UserStatus  # 用户状态枚举：正常/禁用等
 from app.models.user import RefreshToken, User, Wallet  # 数据库模型
@@ -32,8 +33,8 @@ async def _issue_tokens(
             user_id=user.id,
             token_hash=hashed,
             # 过期时间：当前时间 + 配置里的天数
-            expires_at=datetime.now() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
-            created_at=datetime.now(),
+            expires_at=utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+            created_at=utcnow(),
             ip=ip,  # 记录登录ip，方便追溯
             user_agent=(ua or "")[:255] or None, # 浏览器/设备信息，截断防止超长
         )
@@ -84,7 +85,7 @@ async def login(
     if user.status != UserStatus.ACTIVE:
         raise UnauthorizedError("账号已被禁用")
     # 更新最后登录时间
-    await user_crud.update_last_login(db, user, datetime.now())
+    await user_crud.update_last_login(db, user, utcnow())
     # 签发新token
     tokens = await _issue_tokens(db, user, ip=ip, ua=ua)
     return user, tokens
@@ -98,13 +99,13 @@ async def refresh(
     token = await db.scalar(select(RefreshToken).where(RefreshToken.token_hash == sha256(raw_token)))
     if not token or token.revoked_at is not None:  # 判断：没查到记录 或者 该令牌已经被撤销
         raise UnauthorizedError("刷新令牌无效")  # 抛出未授权异常，交给全局异常处理器返回错误给前端
-    if token.expires_at < datetime.now():  # 判断：令牌过期时间小于当前时间，代表已经过期
+    if token.expires_at < utcnow():  # 判断：令牌过期时间小于当前时间，代表已经过期
         raise UnauthorizedError("刷新令牌已过期")  # 抛出异常，拒绝刷新
     user = await user_crud.get_by_id(db, token.user_id)  # 用refresh记录里保存的user_id去查询对应的用户信息
     if not user or user.status != UserStatus.ACTIVE:  # 判断：用户不存在，或者用户状态不是激活（被封禁/冻结）
         raise UnauthorizedError("用户不存在或已禁用")  # 抛出异常，禁止刷新token
     # 轮换：旧令牌立刻作废，防止被重复使用
-    token.revoked_at = datetime.now()  # 给当前这个旧refresh_token打上撤销时间，让它之后不能再用来刷新
+    token.revoked_at = utcnow()  # 给当前这个旧refresh_token打上撤销时间，让它之后不能再用来刷新
     await db.flush()  # 把上面的修改写入事务缓冲区，暂不提交，等待上层commit才真正存库
     return await _issue_tokens(db, user, ip=ip, ua=ua)  # 调用生成令牌函数，生成新access、refresh并返回
 
@@ -114,6 +115,6 @@ async def logout(db: AsyncSession, raw_token: str) -> None:  # 异步登出函�
     if not token:  # 如果数据库里没有找到这条refresh_token记录
         raise BadRequestError("刷新令牌不存在")  # 抛出请求错误异常，返回前端提示
     if token.revoked_at is None:  # 判断：该令牌还没有被撤销过
-        token.revoked_at = datetime.now()  # 给令牌打上撤销时间，标记作废
+        token.revoked_at = utcnow()  # 给令牌打上撤销时间，标记作废
         await db.flush()  # 将撤销操作刷入事务缓冲区，等待commit持久化
 

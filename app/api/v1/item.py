@@ -1,5 +1,4 @@
 import logging
-from datetime import datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Query
@@ -9,6 +8,7 @@ from app.api.deps import CurrentUser, DbSession, OptionalUser, Pagination
 from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.core.money import money
 from app.core.responses import ok
+from app.core.time import utcnow
 from app.crud import favorite as favorite_crud
 from app.crud import item as item_crud
 from app.models.enums import ItemStatus
@@ -36,7 +36,7 @@ async def create_item(
         original_price=payload.original_price,
         category_id=payload.category_id,
         condition_level=payload.condition_level.value,  # 枚举取 .value，拿到原始字符串
-        publish_at=datetime.now(),
+        publish_at=utcnow(),
     )
     # ORM对象转ItemOut输出模型，统一返回
     return ok(ItemOut.model_validate(item), message="发布成功", status_code=201)
@@ -216,6 +216,6 @@ async def delete_item(item_id: int, user: CurrentUser, db: DbSession):
     if item.status not in (ItemStatus.ON_SALE, ItemStatus.OFF_SHELF):
         raise ConflictError("当前状态不允许删除")
 
-    item.deleted_at = datetime.now()   # 软删：行还在，只是所有查询都过滤掉
+    item.deleted_at = utcnow()   # 软删：行还在，只是所有查询都过滤掉
     await db.flush()
     return ok(None, message="删除成功")

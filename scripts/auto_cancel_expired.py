@@ -5,10 +5,10 @@
 """
 import asyncio
 import logging
-from datetime import datetime
 
 from sqlalchemy import select
 
+from app.core.time import utcnow
 from app.crud import item as item_crud
 from app.crud import order as order_crud
 from app.db.session import SessionLocal, engine
@@ -29,7 +29,7 @@ async def run_once() -> int:
                 .where(
                     Order.status == OrderStatus.PENDING_PAYMENT,
                     Order.expire_at.is_not(None),
-                    Order.expire_at < datetime.now(),
+                    Order.expire_at < utcnow(),
                 )
                 .order_by(Order.id)
                 .limit(BATCH)
@@ -71,7 +71,7 @@ async def run_once() -> int:
                 select(Order.id).where(
                     Order.status == OrderStatus.PENDING_PAYMENT,
                     Order.expire_at.is_not(None),
-                    Order.expire_at < datetime.now(),
+                    Order.expire_at < utcnow(),
                 ).limit(1)
             )
         ).first()

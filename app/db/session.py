@@ -10,7 +10,8 @@ from app.core.config import settings
 
 # 从你settings里面读取配置，就是你.env里面的 DATABASE_URL、DB_ECHO 这些
 engine = create_async_engine(
-    settings.DATABASE_URL,      # 数据库连接串 mysql+aiomysql://xxx
+    settings.DATABASE_URL,# 数据库连接串 mysql+aiomysql://xxx
+    connect_args={"init_command": "SET time_zone = '+00:00'"},# 强制会话时区为 UTC：这样数据库的 NOW() / func.now() 与 Python 的 utcnow() 一致
     echo=settings.DB_ECHO,     # 打印SQL日志，开发开true，生产false
     pool_size=settings.DB_POOL_SIZE,      # 连接池常驻连接数量
     max_overflow=settings.DB_MAX_OVERFLOW, # 超出pool_size之后，临时额外最多开多少连接

@@ -5,6 +5,7 @@ from typing import cast
 from sqlalchemy import CursorResult, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.time import utcnow
 from app.models.enums import OrderStatus
 from app.models.order import Order, OrderStatusLog
 
@@ -59,7 +60,7 @@ async def log_status(
             to_status=to_status,
             operator_id=operator_id,
             remark=remark,
-            created_at=datetime.now(),
+            created_at=utcnow(),
         )
     )
     await db.flush()
@@ -121,7 +122,7 @@ async def mark_paid(db: AsyncSession, order_id: int) -> bool:
     stmt = (
         update(Order)
         .where(Order.id == order_id, Order.status == OrderStatus.PENDING_PAYMENT)
-        .values(status=OrderStatus.PENDING_SHIPMENT, paid_at=datetime.now())
+        .values(status=OrderStatus.PENDING_SHIPMENT, paid_at=utcnow())
     )
     result = await db.execute(stmt)
     return (cast(CursorResult, result).rowcount or 0) > 0
@@ -132,7 +133,7 @@ async def mark_cancelled(db: AsyncSession, order_id: int, from_status: str, reas
     stmt = (
         update(Order)
         .where(Order.id == order_id, Order.status == from_status)
-        .values(status=OrderStatus.CANCELLED, cancelled_at=datetime.now(), cancel_reason=reason)
+        .values(status=OrderStatus.CANCELLED, cancelled_at=utcnow(), cancel_reason=reason)
     )
     result = await db.execute(stmt)
     return (cast(CursorResult, result).rowcount or 0) > 0
@@ -143,7 +144,7 @@ async def mark_shipped(db: AsyncSession, order_id: int, from_status: str) -> boo
     stmt = (
         update(Order)
         .where(Order.id == order_id, Order.status == from_status)
-        .values(status=OrderStatus.SHIPPED, shipped_at=datetime.now())
+        .values(status=OrderStatus.SHIPPED, shipped_at=utcnow())
     )
     result = await db.execute(stmt)
     return (cast(CursorResult, result).rowcount or 0) > 0
@@ -154,7 +155,7 @@ async def mark_completed(db: AsyncSession, order_id: int, from_status: str) -> b
     stmt = (
         update(Order)
         .where(Order.id == order_id, Order.status == from_status)
-        .values(status=OrderStatus.COMPLETED, completed_at=datetime.now())
+        .values(status=OrderStatus.COMPLETED, completed_at=utcnow())
     )
     result = await db.execute(stmt)
     return (cast(CursorResult, result).rowcount or 0) > 0

@@ -1,5 +1,5 @@
 import secrets
-from datetime import datetime, timedelta  #`timedelta`：时间加减，这里用来算订单过期时间（30 分钟后过期）
+from datetime import timedelta  #`timedelta`：时间加减，这里用来算订单过期时间（30 分钟后过期）
 
 from fastapi import APIRouter, Header, Query
 
@@ -7,6 +7,7 @@ from app.api.deps import CurrentUser, DbSession, Pagination
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.core.money import money
 from app.core.responses import ok
+from app.core.time import utcnow
 from app.crud import item as item_crud
 from app.crud import order as order_crud
 from app.crud import payment as payment_crud
@@ -21,7 +22,7 @@ router = APIRouter(prefix="/orders", tags=["订单"])
 #生成订单号函数(只是尽量唯一，真正保证不重复，要靠数据库 order_no 的唯一索引约束)
 def _new_order_no() -> str:
     # 14 位时间 + 6 位随机；唯一性靠 order_no 的唯一约束兜底
-    return f"{datetime.now():%Y%m%d%H%M%S}{secrets.randbelow(10**6):06d}"  #`secrets`：安全随机数模块，用来生成订单号里的随机部分（比 random 安全）
+    return f"{utcnow():%Y%m%d%H%M%S}{secrets.randbelow(10**6):06d}"  #`secrets`：安全随机数模块，用来生成订单号里的随机部分（比 random 安全）
     #格式：`年月日时分秒(14位) + 6位随机数字`
     #`secrets.randbelow(10**6)`：0 ~ 999999 的随机数
     #`:06d`：不足 6 位前面补 0
@@ -78,7 +79,7 @@ async def create_order(
         },
         amount=item.price,
         idempotency_key=idempotency_key,
-        expire_at=datetime.now() + timedelta(minutes=30),
+        expire_at=utcnow() + timedelta(minutes=30),
     )
     await order_crud.log_status(
         db, order_id=order.id, from_status=None,
@@ -189,7 +190,7 @@ async def pay_order(order_id: int, user: CurrentUser, db: DbSession):
     if order.status != OrderStatus.PENDING_PAYMENT:
         raise ConflictError("订单当前状态不可支付")
     # 校验订单是否过期
-    if order.expire_at is not None and order.expire_at < datetime.now():
+    if order.expire_at is not None and order.expire_at < utcnow():
         raise ConflictError("订单已超时，请重新下单")
 
     # ① 先抢订单状态（CAS），并发下只有一个请求能成功(防止多付款)

@@ -25,7 +25,11 @@ DB_KW = dict(
 
 
 def _connect():
-    return pymysql.connect(**DB_KW, charset="utf8mb4", autocommit=True)
+    # 与 app/db/session.py 保持一致：会话时区设为 UTC，否则 NOW() 返回的是本地时间
+    return pymysql.connect(
+        **DB_KW, charset="utf8mb4", autocommit=True,
+        init_command="SET time_zone = '+00:00'",
+    )
 
 
 def db_exec(sql: str, params=()):

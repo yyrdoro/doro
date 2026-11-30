@@ -5,6 +5,7 @@ from sqlalchemy import select, update  # 导入sqlalchemy查询构造器
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession  # 异步数据库会话类型
 
+from app.core.time import utcnow
 from app.models.user import RefreshToken, User  # 导入用户数据库模型
 
 
@@ -66,7 +67,7 @@ async def revoke_all_refresh_tokens(db: AsyncSession, user_id: int) -> int:
     stmt = (
         update(RefreshToken)
         .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
-        .values(revoked_at=datetime.now())
+        .values(revoked_at=utcnow())
     )
     result = await db.execute(stmt)
     return cast(CursorResult, result).rowcount or 0  #在没有匹配行、没有更新任何数据时`rowcount`可能返回`None`,所以在None时传0

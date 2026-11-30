@@ -1,9 +1,10 @@
-from datetime import datetime
 from typing import cast
 
 from sqlalchemy import select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.time import utcnow
 
 #from app.models.enums import WalletTxType
 from app.models.user import Wallet, WalletTransaction
@@ -46,7 +47,7 @@ async def create_transaction(
     tx = WalletTransaction(
         wallet_id=wallet_id, type=tx_type, amount=amount, balance_after=balance_after,
         idempotency_key=idempotency_key, biz_type=biz_type, biz_id=biz_id,
-        created_at=datetime.now(),
+        created_at=utcnow(),
     )
     db.add(tx)
     await db.flush()

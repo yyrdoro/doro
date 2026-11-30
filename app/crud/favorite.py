@@ -1,8 +1,7 @@
-from datetime import datetime
-
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.time import utcnow
 from app.models.item import Favorite, Item
 from app.models.user import User
 
@@ -26,7 +25,7 @@ async def exists(db: AsyncSession, user_id: int, item_id: int) -> bool:
 #添加收藏
 async def create(db: AsyncSession, user_id: int, item_id: int) -> Favorite:
     # 新建收藏ORM实例：用户id、商品id、当前时间
-    fav = Favorite(user_id=user_id, item_id=item_id, created_at=datetime.now())
+    fav = Favorite(user_id=user_id, item_id=item_id, created_at=utcnow())
     # 把对象加到session里，标记待插入
     db.add(fav)
     # flush：立刻把SQL发给数据库执行插入，但不提交事务
