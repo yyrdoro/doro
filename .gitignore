@@ -9,3 +9,6 @@ build/
 dist/
 .idea/
 logs/
+
+# 本地待办清单，不随仓库发布
+docs/待办.md
