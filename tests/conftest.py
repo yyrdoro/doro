@@ -55,12 +55,12 @@ from app.main import app
 _url = urlparse(TEST_DATABASE_URL)
 TEST_DB = (_url.path or "/secondhand_test").lstrip("/")
 
-DB_KW = dict(
-    host=_url.hostname or "127.0.0.1",
-    port=_url.port or 3306,
-    user=_url.username or "root",
-    password=_url.password or "",
-)
+DB_KW = {
+    "host": _url.hostname or "127.0.0.1",
+    "port": _url.port or 3306,
+    "user": _url.username or "root",
+    "password": _url.password or "",
+}
 
 
 def _ensure_database() -> None:

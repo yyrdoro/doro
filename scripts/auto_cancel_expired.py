@@ -99,7 +99,7 @@ if __name__ == "__main__":
     asyncio.run(main())  #同步入口启动异步代码的标准写法
 
 
-"""
+r"""
 #创建任务
 schtasks /create /tn "SecondhandAutoCancel" ^
   /tr "D:\python\sencondhand_market\.venv\Scripts\python.exe -m scripts.auto_cancel_expired" ^

@@ -13,13 +13,13 @@ _raw_url = os.environ.get("TEST_DATABASE_URL")
 if not _raw_url:
     raise RuntimeError("TEST_DATABASE_URL 未设置：请通过 pytest 运行（conftest 会注入）")
 _url = urlparse(_raw_url)
-DB_KW = dict(
-    host=_url.hostname or "127.0.0.1",
-    port=_url.port or 3306,
-    user=_url.username or "root",
-    password=_url.password or "",
-    database=(_url.path or "/secondhand_test").lstrip("/"),
-)
+DB_KW = {
+    "host": _url.hostname or "127.0.0.1",
+    "port": _url.port or 3306,
+    "user": _url.username or "root",
+    "password": _url.password or "",
+    "database": (_url.path or "/secondhand_test").lstrip("/"),
+}
 
 
 def _connect():

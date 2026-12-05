@@ -1,0 +1,65 @@
+# 一键起：MySQL + API + 定时取消任务
+#
+#   docker compose up --build
+#   文档：http://127.0.0.1:8000/docs
+#
+# 覆盖口令：在宿主机设置 MYSQL_ROOT_PASSWORD / JWT_SECRET 再启动
+
+services:
+  mysql:
+    image: mysql:8.4
+    # 数据库也统一 UTC：和应用里的 utcnow() 对齐
+    command: --default-time-zone=+00:00
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请设置 MYSQL_ROOT_PASSWORD（可写入 .env）}
+      MYSQL_DATABASE: secondhand
+      TZ: UTC
+    volumes:
+      - mysql_data:/var/lib/mysql
+    # 不暴露 3306：只能进容器查，更接近生产
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  api:
+    build: .
+    environment:
+      ENV: dev
+      SQL_ECHO: "0"
+      DATABASE_URL: mysql+aiomysql://root:${MYSQL_ROOT_PASSWORD:?请设置 MYSQL_ROOT_PASSWORD（可写入 .env）}@mysql:3306/secondhand?charset=utf8mb4
+      JWT_SECRET: ${JWT_SECRET:?请设置 JWT_SECRET（可写入 .env）}
+      CORS_ORIGINS: '["http://localhost:5173","http://127.0.0.1:5173"]'
+      TZ: UTC
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/v1/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+
+  # 超时未支付自动取消：每 5 分钟跑一次
+  worker:
+    build: .
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - "while true; do python -m scripts.auto_cancel_expired; sleep 300; done"
+    environment:
+      ENV: dev
+      SQL_ECHO: "0"
+      DATABASE_URL: mysql+aiomysql://root:${MYSQL_ROOT_PASSWORD:?请设置 MYSQL_ROOT_PASSWORD（可写入 .env）}@mysql:3306/secondhand?charset=utf8mb4
+      JWT_SECRET: ${JWT_SECRET:?请设置 JWT_SECRET（可写入 .env）}
+      TZ: UTC
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  mysql_data:

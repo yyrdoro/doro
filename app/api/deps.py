@@ -14,7 +14,10 @@ from app.models.enums import UserStatus  # 用户状态枚举
 from app.models.user import User  # 用户ORM模型
 
 # 定义DbSession：拿到数据库会话的依赖类型别名,方便其他地方直接调用
-DbSession = Annotated[AsyncSession, Depends(get_db)]
+# scope="function"：依赖的收尾（commit/rollback）在「响应发出之前」执行。
+# 默认是 "request"（响应发出去之后才收尾），会导致客户端拿到 201 后立即发下一个请求时
+# 读不到刚写的数据（下单后马上支付 → 404）。
+DbSession = Annotated[AsyncSession, Depends(get_db, scope="function")]
 
 # 分页参数依赖函数
 async def page_params(

@@ -11,7 +11,7 @@ async def _setup_pair(client):
 
 
 async def test_full_flow_completes(client):
-    seller_user, seller, buyer_user, buyer, item = await _setup_pair(client)
+    seller_user, seller, _buyer_user, buyer, item = await _setup_pair(client)
 
     order_resp = await create_order(client, buyer, item["id"])
     assert order_resp.status_code == 201
@@ -47,7 +47,7 @@ async def test_full_flow_completes(client):
 
 
 async def test_order_is_idempotent(client):
-    _, seller, _, buyer, item = await _setup_pair(client)
+    _, _seller, _, buyer, item = await _setup_pair(client)
     key = str(uuid.uuid4())
 
     first = await create_order(client, buyer, item["id"], key=key)
@@ -65,7 +65,7 @@ async def test_cannot_buy_own_item(client):
 
 
 async def test_second_buyer_blocked(client):
-    _, seller, _, buyer, item = await _setup_pair(client)
+    _, _seller, _, buyer, item = await _setup_pair(client)
     _, other = await register(client, "buyer02")
     assert (await create_order(client, buyer, item["id"])).status_code == 201
 
@@ -74,7 +74,7 @@ async def test_second_buyer_blocked(client):
 
 
 async def test_cancel_unpaid_restores_item(client):
-    _, seller, _, buyer, item = await _setup_pair(client)
+    _, _seller, _, buyer, item = await _setup_pair(client)
     order = (await create_order(client, buyer, item["id"])).json()["data"]
 
     resp = await client.post(f"/api/v1/orders/{order['id']}/cancel", headers=buyer, json={"reason": "不想买了"})
@@ -88,7 +88,7 @@ async def test_cancel_unpaid_restores_item(client):
 
 
 async def test_cancel_paid_refunds_buyer(client):
-    _, seller, buyer_user, buyer, item = await _setup_pair(client)
+    _, _seller, buyer_user, buyer, item = await _setup_pair(client)
     order = (await create_order(client, buyer, item["id"])).json()["data"]
     await recharge(client, buyer, "150.00")
     await client.post(f"/api/v1/orders/{order['id']}/pay", headers=buyer)
@@ -104,7 +104,7 @@ async def test_cancel_paid_refunds_buyer(client):
 
 
 async def test_expired_order_cannot_be_paid(client):
-    _, seller, _, buyer, item = await _setup_pair(client)
+    _, _seller, _, buyer, item = await _setup_pair(client)
     order = (await create_order(client, buyer, item["id"])).json()["data"]
     await recharge(client, buyer, "150.00")
     db_exec("UPDATE orders SET expire_at = NOW() - INTERVAL 1 MINUTE WHERE id=%s", (order["id"],))
@@ -154,7 +154,7 @@ async def test_order_lists_are_isolated(client):
 async def test_auto_cancel_job_is_idempotent(client):
     from scripts.auto_cancel_expired import run_once
 
-    _, seller, _, buyer, item = await _setup_pair(client)
+    _, _seller, _, buyer, item = await _setup_pair(client)
     order = (await create_order(client, buyer, item["id"])).json()["data"]
     db_exec("UPDATE orders SET expire_at = NOW() - INTERVAL 1 MINUTE WHERE id=%s", (order["id"],))
 

@@ -5,7 +5,7 @@ import hashlib
 import secrets
 
 # 导入时间相关类，用于JWT签发、过期时间计算，使用UTC时区避免时区问题
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 # 通用任意类型注解
 from typing import Any
@@ -47,7 +47,7 @@ def verify_password(raw: str, hashed: str) -> bool:
 def create_access_token(user_id: int) -> tuple[str, int]:
     """生成JWT access_token，返回token字符串 + 剩余有效秒数（给前端）"""
     # 获取当前UTC标准时间，不要用本地时间，避免时区错乱
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # 计算过期时刻：当前时间 + 配置里的access_token有效期（分钟）
     expire = now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     # JWT载荷（payload），存放业务信息，不要放敏感数据

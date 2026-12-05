@@ -1,6 +1,5 @@
 import pytest
-
-from helpers import db_one, recharge, register
+from helpers import recharge, register
 
 
 async def test_wallet_starts_at_zero(client):

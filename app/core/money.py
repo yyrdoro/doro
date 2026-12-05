@@ -14,7 +14,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 CENT = Decimal("0.01")
 
 
-def money(value: Decimal | int | float | str | None) -> str | None:
+def money(value: Decimal | float | str | None) -> str | None:
     """金额转两位小数字符串；None 原样返回。
 
     >>> money(Decimal("9.9"))
@@ -36,7 +36,7 @@ def money(value: Decimal | int | float | str | None) -> str | None:
     return str(amount.quantize(CENT, rounding=ROUND_HALF_UP))
 
 
-def money_float(value: Decimal | int | float | str | None) -> float | None:
+def money_float(value: Decimal | float | str | None) -> float | None:
     """给确实需要数字的场景（图表、排序）用；优先用 money()。"""
     text = money(value)
     return None if text is None else float(text)
