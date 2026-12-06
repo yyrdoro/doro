@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 #新增地址请求体
@@ -16,6 +16,8 @@ class AddressCreateRequest(BaseModel):
 
 #返回给前端的地址响应模型
 class AddressOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int = Field(description="地址主键ID")
     receiver: str = Field(description="收货人姓名")
     phone: str = Field(description="收货人手机号")
