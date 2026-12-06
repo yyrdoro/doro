@@ -5,6 +5,7 @@ from sqlalchemy import (
     CHAR,
     BigInteger,
     Boolean,
+    Computed,
     DateTime,
     ForeignKey,
     Index,
@@ -41,7 +42,10 @@ class User(Base,TimestampMixin,SoftDeleteMixin):
 # 用户收货地址表：保存用户的收货地址，一个用户可以多个地址
 class UserAddress(Base, TimestampMixin):
     __tablename__ = "user_address"
-    __table_args__ = (Index("ix_user_address_user", "user_id", "is_default"),)
+    __table_args__ = (
+        Index("ix_user_address_user", "user_id", "is_default"),
+        UniqueConstraint("default_owner", name="uq_user_address_default"),
+    )
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("user.id", ondelete="CASCADE"), nullable=False
@@ -53,7 +57,14 @@ class UserAddress(Base, TimestampMixin):
     district: Mapped[str] = mapped_column(String(32), nullable=False)
     detail: Mapped[str] = mapped_column(String(200), nullable=False, comment="详细地址")
     is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否默认地址")
-
+    default_owner: Mapped[int | None] = mapped_column(
+        BigInteger,
+        Computed("IF(is_default, user_id, NULL)", persisted=False),
+        nullable=True,
+        comment="生成列：仅默认地址有值，配合唯一索引保证每人一个默认",
+    )
+    
+    
 # 钱包表：每个用户唯一一条钱包记录，记录余额、冻结资金、乐观锁版本号
 class Wallet(Base, TimestampMixin):
     __tablename__ = "wallet"
