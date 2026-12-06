@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1 import auth, category, favorite, health, item, order, user, wallet
+from app.api.v1 import address, auth, category, favorite, health, item, order, user, wallet
 
 api_router = APIRouter()
 api_router.include_router(health.router)
@@ -11,3 +11,4 @@ api_router.include_router(favorite.router)
 api_router.include_router(user.router)
 api_router.include_router(wallet.router)
 api_router.include_router(order.router)
+api_router.include_router(address.router)
