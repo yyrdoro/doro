@@ -26,3 +26,10 @@ async def create_address(payload: AddressCreateRequest, user: CurrentUser, db: D
 
     addr = await address_crud.create(db, user.id, {**data, "is_default": is_default})
     return ok(AddressOut.model_validate(addr), message="添加成功", status_code=201)
+
+
+
+@router.get("", summary="我的收货地址")
+async def list_addresses(user: CurrentUser, db: DbSession):
+    rows = await address_crud.list_by_user(db, user.id)
+    return ok([AddressOut.model_validate(a) for a in rows])

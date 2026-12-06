@@ -32,3 +32,13 @@ async def create(db: AsyncSession, user_id: int, data: dict) -> UserAddress:
     await db.flush()
     await db.refresh(addr)   # created_at 是 server_default，必须刷新
     return addr
+
+
+#根据用户 id 查询该用户所有地址，优先把默认地址放最前面，同优先级按 id 新的在前
+async def list_by_user(db: AsyncSession, user_id: int) -> list[UserAddress]:
+    stmt = (
+        select(UserAddress)
+        .where(UserAddress.user_id == user_id)
+        .order_by(UserAddress.is_default.desc(), UserAddress.id.desc())
+    )
+    return list((await db.scalars(stmt)).all())
