@@ -8,6 +8,7 @@ from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.core.money import money
 from app.core.responses import ok
 from app.core.time import utcnow
+from app.crud import address as address_crud
 from app.crud import item as item_crud
 from app.crud import order as order_crud
 from app.crud import payment as payment_crud
@@ -41,6 +42,10 @@ async def create_order(
         return ok(OrderCreateOut(id=existing.id, order_no=existing.order_no,
                                  status=existing.status, amount=money(existing.amount),
                                  expire_at=existing.expire_at), message="订单已存在")
+
+    address = await address_crud.get_owned(db, payload.address_id, user.id)
+    if address is None:
+        raise NotFoundError("收货地址不存在")
 
     item = await item_crud.get_by_id(db, payload.item_id)
     if item is None:
@@ -76,6 +81,14 @@ async def create_order(
             "price": money(item.price),
             "cover_image": item.cover_image,
             "category_id": item.category_id,
+        },
+        address_snapshot={
+            "receiver": address.receiver,
+            "phone": address.phone,
+            "province": address.province,
+            "city": address.city,
+            "district": address.district,
+            "detail": address.detail,
         },
         amount=item.price,
         idempotency_key=idempotency_key,
@@ -166,6 +179,7 @@ async def get_order_detail(order_id: int, user: CurrentUser, db: DbSession):
         "amount": money(order.amount),
         "item_id": order.item_id,
         "item_snapshot": order.item_snapshot or {},
+        "address_snapshot": order.address_snapshot or {},
         "buyer_id": order.buyer_id,
         "seller_id": order.seller_id,
         "expire_at": order.expire_at,

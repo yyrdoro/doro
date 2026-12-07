@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 #下单接口的请求体（入参 Schema）
 class OrderCreateRequest(BaseModel):
     item_id: int = Field(gt=0, description="要购买的商品ID")
+    address_id: int = Field(gt=0, description="收货地址ID")
 
 #下单成功之后返回给前端的出参 Schema
 class OrderCreateOut(BaseModel):
@@ -46,8 +47,10 @@ class OrderDetailOut(BaseModel):
     cancelled_at: datetime | None = Field(default=None, description="订单取消时间")
     cancel_reason: str | None = Field(default=None, description="取消原因")
     created_at: datetime = Field(description="订单创建时间")
-
+    address_snapshot: dict | None = None
 
 #取消订单的入参模型
 class OrderCancelRequest(BaseModel):
     reason: str | None = Field(None, max_length=200, description="取消原因")
+
+

@@ -53,6 +53,7 @@ class Order(Base, TimestampMixin):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime)
     cancel_reason: Mapped[str | None] = mapped_column(String(200))
+    address_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True, comment="下单时的收货地址快照")
 
 
 #订单状态日志表：流水记录订单每一次状态变更，保存状态前后值、操作人和备注，用于订单轨迹追溯、问题排查与审计
