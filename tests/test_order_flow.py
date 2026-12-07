@@ -1,6 +1,6 @@
 import uuid
 
-from helpers import create_item, create_order, db_exec, db_one, recharge, register
+from helpers import create_address, create_item, create_order, db_exec, db_one, recharge, register
 
 
 async def _setup_pair(client):
@@ -171,3 +171,44 @@ async def test_auto_cancel_job_is_idempotent(client):
         (order["id"],),
     )
     assert logs[0] == 1
+
+async def test_order_requires_address(client):
+    _, _seller, _, buyer, item = await _setup_pair(client)
+
+    resp = await client.post(
+        "/api/v1/orders",
+        headers={**buyer, "Idempotency-Key": str(uuid.uuid4())},
+        json={"item_id": item["id"]},
+    )
+    assert resp.status_code == 422
+
+
+async def test_order_rejects_others_address(client):
+    _, _seller, _, buyer, item = await _setup_pair(client)
+    _, other = await register(client, "other02")
+    address = await create_address(client, other)
+
+    resp = await client.post(
+        "/api/v1/orders",
+        headers={**buyer, "Idempotency-Key": str(uuid.uuid4())},
+        json={"item_id": item["id"], "address_id": address["id"]},
+    )
+    assert resp.status_code == 404
+
+
+async def test_order_snapshot_survives_address_deletion(client):
+    _, _seller, _, buyer, item = await _setup_pair(client)
+    address = await create_address(client, buyer, receiver="张三")
+    order = (
+        await create_order(client, buyer, item["id"], address_id=address["id"])
+    ).json()["data"]
+
+    # 删掉地址
+    assert (await client.delete(f"/api/v1/addresses/{address['id']}", headers=buyer)).status_code == 200
+
+    # 订单里的快照还在
+    detail = await client.get(f"/api/v1/orders/{order['id']}", headers=buyer)
+    assert detail.status_code == 200
+    snapshot = detail.json()["data"]["address_snapshot"]
+    assert snapshot["receiver"] == "张三"
+    assert snapshot["detail"] == "科技园路 1 号 101 室"
