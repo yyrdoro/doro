@@ -44,9 +44,24 @@ async def list_by_user(db: AsyncSession, user_id: int) -> list[UserAddress]:
     return list((await db.scalars(stmt)).all())
 
 
+#修改地址
 async def update_fields(db: AsyncSession, addr: UserAddress, data: dict) -> UserAddress:
     for key, value in data.items(): #`.items()` 是字典的方法，返回里面每一组「键、值」。
         setattr(addr, key, value)   # 动态给 addr 对象赋值，把字典里的键值对赋值到模型属性
     await db.flush()               # 发送 SQL 到数据库，事务还没提交
     await db.refresh(addr)         # 从数据库重新拉取最新数据回填对象
     return addr
+
+#删除地址
+async def delete(db: AsyncSession, addr: UserAddress) -> None:
+    await db.delete(addr)
+
+
+
+#设置默认
+async def set_default(db: AsyncSession, address_id: int, user_id: int) -> None:
+    await db.execute(
+        update(UserAddress)
+        .where(UserAddress.id == address_id, UserAddress.user_id == user_id)
+        .values(is_default=True)
+    )

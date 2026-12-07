@@ -45,8 +45,6 @@ async def incr_favorite_count(db: AsyncSession, item_id: int, delta: int = 1) ->
     )
 
 
-
-
 #删除收藏
 async def remove(db: AsyncSession, user_id: int, item_id: int) -> bool:
     # 删除收藏记录：匹配用户+商品
@@ -54,6 +52,7 @@ async def remove(db: AsyncSession, user_id: int, item_id: int) -> bool:
     result = await db.execute(stmt)
     # rowcount：本次SQL实际删掉的行数
     return result.rowcount > 0
+
 
 #单独查指定商品的 `favorite_count`（收藏数量）
 async def get_favorite_count(db: AsyncSession, item_id: int) -> int | None:

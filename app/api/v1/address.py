@@ -60,3 +60,38 @@ async def update_address(
 
     addr = await address_crud.update_fields(db, addr, data)
     return ok(AddressOut.model_validate(addr), message="修改成功")
+
+
+
+@router.delete("/{address_id}", summary="删除收货地址")
+async def delete_address(address_id: int, user: CurrentUser, db: DbSession):
+    addr = await address_crud.get_owned(db, address_id, user.id)
+    if addr is None:
+        raise NotFoundError("地址不存在")
+
+    was_default = addr.is_default
+    await db.delete(addr)
+    await db.flush()
+
+    # 删掉的是默认地址 → 把剩下最新的一条提升为默认
+    if was_default:
+        remaining = await address_crud.list_by_user(db, user.id)
+        if remaining:
+            await address_crud.clear_default(db, user.id)
+            await address_crud.set_default(db, remaining[0].id, user.id)
+
+    return ok({"deleted": address_id}, message="删除成功")
+
+
+
+@router.put("/{address_id}/default", summary="设为默认地址")
+async def set_default_address(address_id: int, user: CurrentUser, db: DbSession):
+    addr = await address_crud.get_owned(db, address_id, user.id)
+    if addr is None:
+        raise NotFoundError("地址不存在")
+
+    if not addr.is_default:
+        await address_crud.clear_default(db, user.id)
+        await address_crud.set_default(db, addr.id, user.id)
+
+    return ok({"id": addr.id, "is_default": True}, message="已设为默认")
