@@ -42,3 +42,11 @@ async def list_by_user(db: AsyncSession, user_id: int) -> list[UserAddress]:
         .order_by(UserAddress.is_default.desc(), UserAddress.id.desc())
     )
     return list((await db.scalars(stmt)).all())
+
+
+async def update_fields(db: AsyncSession, addr: UserAddress, data: dict) -> UserAddress:
+    for key, value in data.items(): #`.items()` 是字典的方法，返回里面每一组「键、值」。
+        setattr(addr, key, value)   # 动态给 addr 对象赋值，把字典里的键值对赋值到模型属性
+    await db.flush()               # 发送 SQL 到数据库，事务还没提交
+    await db.refresh(addr)         # 从数据库重新拉取最新数据回填对象
+    return addr
