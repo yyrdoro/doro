@@ -192,6 +192,26 @@ docker compose up --build
 
 会启动 MySQL、API（自动跑迁移 + 灌分类）、以及每 5 分钟执行一次的自动取消 worker。数据库端口不对外暴露。
 
+### 前端（联调用）
+
+仓库自带一个零构建的静态测试前端（`frontend/`，原生 HTML/JS，无需 npm）：
+
+```powershell
+# 1. 启动后端（8000）
+uvicorn app.main:app --reload
+
+# 2. 另开一个终端，启动静态前端（5173）
+cd frontend
+..\.venv\Scripts\python.exe -m http.server 5173 --bind 127.0.0.1
+```
+
+打开 <http://localhost:5173>（注意用 `localhost`，CORS 只放行了 `http://localhost:5173`）。
+
+- 覆盖的页面：商品列表/详情/发布编辑、收藏、订单（买卖两个视角 + 支付/取消/发货/确认）、钱包、收货地址、个人中心
+- 右下角"调试"按钮可以看每次 API 请求的请求体/响应（密码与 token 已脱敏）
+- 后端地址默认 `http://127.0.0.1:8000/api/v1`，可在浏览器控制台用
+  `localStorage.sh_api_base = "http://..."` 覆盖后刷新
+
 ### 测试
 
 ```powershell

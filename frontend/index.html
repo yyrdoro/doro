@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>二手集市 · 测试前端</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#/items">🛍 二手集市</a>
+    <nav id="nav" class="nav"></nav>
+    <div id="userbox" class="userbox"></div>
+  </div>
+</header>
+
+<main id="app" class="container"></main>
+
+<div id="toasts" class="toasts"></div>
+
+<button id="debug-toggle" class="debug-toggle" title="查看最近的 API 请求">调试</button>
+<section id="debug-panel" class="debug-panel" hidden>
+  <div class="debug-head">
+    <strong>API 调试</strong>
+    <span class="debug-actions">
+      <button id="debug-clear" class="link">清空</button>
+      <button id="debug-close" class="link">关闭</button>
+    </span>
+  </div>
+  <pre id="debug-body"></pre>
+</section>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
