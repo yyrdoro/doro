@@ -1,5 +1,6 @@
 # 导入异步上下文管理器，用来写 lifespan 生命周期
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 
 # 导入FastAPI核心类
 from fastapi import FastAPI
@@ -25,14 +26,29 @@ from app.core.middleware import RequestContextMiddleware
 # 数据库异步引擎（连接池）
 from app.db.session import engine
 
+# 超时未支付订单自动取消的后台循环
+from app.services.auto_cancel import run_forever
+
 
 # 生命周期钩子：服务启动 / 关闭逻辑
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # ===== 服务启动的时候执行 =====
     setup_logging()   # 初始化日志
+
+    # 超时未支付自动取消：随服务启动，随服务停止
+    auto_cancel_task = None
+    if settings.AUTO_CANCEL_ENABLED:
+        auto_cancel_task = asyncio.create_task(
+            run_forever(settings.AUTO_CANCEL_INTERVAL_SECONDS)
+        )
+
     yield             # 分水岭，卡住，服务开始接收请求
     # ===== 服务停止、退出的时候执行 =====
+    if auto_cancel_task is not None:
+        auto_cancel_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await auto_cancel_task
     await engine.dispose()   # 销毁数据库连接池，释放连接
 
 # 工厂函数：创建app实例，解耦，方便测试

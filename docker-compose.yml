@@ -1,4 +1,4 @@
-# 一键起：MySQL + API + 定时取消任务
+# 一键起：MySQL + API（自动取消任务随 API 进程启动/停止）
 #
 #   docker compose up --build
 #   文档：http://127.0.0.1:8000/docs
@@ -44,22 +44,6 @@ services:
       timeout: 3s
       retries: 5
       start_period: 15s
-
-  # 超时未支付自动取消：每 5 分钟跑一次
-  worker:
-    build: .
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - "while true; do python -m scripts.auto_cancel_expired; sleep 300; done"
-    environment:
-      ENV: dev
-      SQL_ECHO: "0"
-      DATABASE_URL: mysql+aiomysql://root:${MYSQL_ROOT_PASSWORD:?请设置 MYSQL_ROOT_PASSWORD（可写入 .env）}@mysql:3306/secondhand?charset=utf8mb4
-      JWT_SECRET: ${JWT_SECRET:?请设置 JWT_SECRET（可写入 .env）}
-      TZ: UTC
-    depends_on:
-      api:
-        condition: service_healthy
 
 volumes:
   mysql_data:

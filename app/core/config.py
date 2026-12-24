@@ -29,6 +29,8 @@ class Settings(BaseSettings):  # 定义配置类，继承BaseSettings，自动�
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15  # 访问令牌有效期，单位分钟，过期需要刷新token
     REFRESH_TOKEN_EXPIRE_DAYS: int = 14  # 刷新令牌有效期，单位天，用来重新获取access_token
     CORS_ORIGINS: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])  # 跨域允许的前端地址，default_factory延迟初始化，避免定义时就实例化
+    AUTO_CANCEL_ENABLED: bool = True  # 是否随服务启动"超时未支付自动取消"后台任务
+    AUTO_CANCEL_INTERVAL_SECONDS: int = 300  # 自动取消任务的轮询间隔（秒），默认 5 分钟
 
     @field_validator("DATABASE_URL", "JWT_SECRET")
     @classmethod

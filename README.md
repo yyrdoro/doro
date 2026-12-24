@@ -20,7 +20,7 @@ FastAPI + SQLAlchemy 2.0（全异步）+ MySQL 8 + Alembic，按真实项目的�
 - **收藏**：收藏（幂等）、取消（幂等）、我的收藏列表（保留已删除商品并标记）
 - **订单**：下单（幂等 + 乐观锁抢单）、订单列表（买家/卖家视角）、详情、支付、取消（未支付直接取消 / 已支付退款）、发货、确认收货（结算给卖家）
 - **钱包**：查余额、充值（幂等 + 行锁）
-- **后台任务**：超时未支付订单自动取消，商品自动回到在售
+- **后台任务**：超时未支付订单自动取消（随服务启动/停止，每 5 分钟一次），商品自动回到在售
 
 ---
 
@@ -35,7 +35,7 @@ FastAPI + SQLAlchemy 2.0（全异步）+ MySQL 8 + Alembic，按真实项目的�
 | 校验 | Pydantic v2 + pydantic-settings |
 | 认证 | PyJWT（HS256）+ bcrypt + 数据库存 refresh token 哈希 |
 | 测试 | pytest + pytest-asyncio + httpx（ASGITransport） |
-| 部署 | Docker Compose（mysql + api + worker） |
+| 部署 | Docker Compose（mysql + api） |
 
 ---
 
@@ -190,7 +190,7 @@ uvicorn app.main:app --reload
 docker compose up --build
 ```
 
-会启动 MySQL、API（自动跑迁移 + 灌分类）、以及每 5 分钟执行一次的自动取消 worker。数据库端口不对外暴露。
+会启动 MySQL 和 API（自动跑迁移 + 灌分类）。超时未支付自动取消任务随 API 进程的 lifespan 每 5 分钟执行一次，服务停止时自动取消。数据库端口不对外暴露。
 
 ### 前端（联调用）
 
