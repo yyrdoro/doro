@@ -1,6 +1,6 @@
 from typing import cast
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -65,6 +65,33 @@ async def deduct_balance(db: AsyncSession, user_id: int, amount) -> bool:
     )
     result = await db.execute(stmt)
     return (cast(CursorResult, result).rowcount or 0) > 0  # cast：类型强制转换，告诉IDE result是CursorResult，有rowcount属性
+
+# 流水列表：按钱包查，可按类型过滤，按时间倒序（id 倒序）
+async def list_transactions(
+    db: AsyncSession,
+    wallet_id: int,
+    *,
+    tx_type: str | None = None,
+    offset: int = 0,
+    limit: int = 10,
+) -> list[WalletTransaction]:
+    stmt = select(WalletTransaction).where(WalletTransaction.wallet_id == wallet_id)
+    if tx_type is not None:
+        stmt = stmt.where(WalletTransaction.type == tx_type)
+    stmt = stmt.order_by(WalletTransaction.id.desc()).offset(offset).limit(limit)
+    return list((await db.scalars(stmt)).all())
+
+
+async def count_transactions(
+    db: AsyncSession, wallet_id: int, *, tx_type: str | None = None
+) -> int:
+    stmt = select(func.count()).select_from(WalletTransaction).where(
+        WalletTransaction.wallet_id == wallet_id
+    )
+    if tx_type is not None:
+        stmt = stmt.where(WalletTransaction.type == tx_type)
+    return (await db.execute(stmt)).scalar_one()
+
 
 #给用户加钱。返回 False 表示没有钱包（调用方负责补建）。
 async def credit(db: AsyncSession, user_id: int, amount) -> bool:

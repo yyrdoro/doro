@@ -212,3 +212,72 @@ async def test_order_snapshot_survives_address_deletion(client):
     snapshot = detail.json()["data"]["address_snapshot"]
     assert snapshot["receiver"] == "张三"
     assert snapshot["detail"] == "科技园路 1 号 101 室"
+
+
+async def test_seller_cancel_unpaid_order(client):
+    seller_user, seller, _, buyer, item = await _setup_pair(client)
+    order = (await create_order(client, buyer, item["id"])).json()["data"]
+
+    resp = await client.post(f"/api/v1/orders/{order['id']}/cancel", headers=seller, json={})
+    assert resp.status_code == 200
+    assert resp.json()["data"]["refunded"] is False
+    assert db_one("SELECT status FROM orders WHERE id=%s", (order["id"],))[0] == "cancelled"
+    assert db_one("SELECT status FROM item WHERE id=%s", (item["id"],))[0] == "on_sale"
+    log = db_one(
+        "SELECT operator_id, remark FROM order_status_log WHERE order_id=%s ORDER BY id DESC LIMIT 1",
+        (order["id"],),
+    )
+    assert log[0] == seller_user["id"]
+    assert log[1] == "卖家取消"
+
+
+async def test_seller_cancel_paid_order_refunds_buyer(client):
+    seller_user, seller, buyer_user, buyer, item = await _setup_pair(client)
+    order = (await create_order(client, buyer, item["id"])).json()["data"]
+    await recharge(client, buyer, "150.00")
+    await client.post(f"/api/v1/orders/{order['id']}/pay", headers=buyer)
+
+    resp = await client.post(
+        f"/api/v1/orders/{order['id']}/cancel", headers=seller, json={"reason": "商品有问题"}
+    )
+    assert resp.status_code == 200
+    assert resp.json()["data"]["refunded"] is True
+    assert resp.json()["data"]["balance"] == "150.00"
+
+    # 钱退给买家，卖家余额没有变化
+    assert str(db_one("SELECT balance FROM wallet WHERE user_id=%s", (buyer_user["id"],))[0]) == "150.00"
+    assert str(db_one("SELECT balance FROM wallet WHERE user_id=%s", (seller_user["id"],))[0]) == "0.00"
+    assert db_one("SELECT status FROM payment WHERE order_id=%s", (order["id"],))[0] == "refunded"
+    assert db_one("SELECT status FROM item WHERE id=%s", (item["id"],))[0] == "on_sale"
+
+
+async def test_seller_cannot_cancel_shipped_order(client):
+    _, seller, _, buyer, item = await _setup_pair(client)
+    order = (await create_order(client, buyer, item["id"])).json()["data"]
+    await recharge(client, buyer, "150.00")
+    await client.post(f"/api/v1/orders/{order['id']}/pay", headers=buyer)
+    await client.post(f"/api/v1/orders/{order['id']}/ship", headers=seller)
+
+    resp = await client.post(f"/api/v1/orders/{order['id']}/cancel", headers=seller, json={})
+    assert resp.status_code == 409
+
+
+async def test_ship_with_tracking_no(client):
+    _, seller, _, buyer, item = await _setup_pair(client)
+    order = (await create_order(client, buyer, item["id"])).json()["data"]
+    await recharge(client, buyer, "150.00")
+    await client.post(f"/api/v1/orders/{order['id']}/pay", headers=buyer)
+
+    resp = await client.post(
+        f"/api/v1/orders/{order['id']}/ship",
+        headers=seller,
+        json={"tracking_no": "SF1234567890"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["data"]["tracking_no"] == "SF1234567890"
+
+    detail = await client.get(f"/api/v1/orders/{order['id']}", headers=buyer)
+    assert detail.json()["data"]["tracking_no"] == "SF1234567890"
+    # 订单列表也带上物流单号
+    listed = await client.get("/api/v1/orders", headers=buyer)
+    assert listed.json()["data"]["items"][0]["tracking_no"] == "SF1234567890"

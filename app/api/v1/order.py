@@ -16,7 +16,14 @@ from app.crud import wallet as wallet_crud
 from app.models.enums import ItemStatus, OrderStatus, WalletTxType
 from app.models.order import Order
 from app.models.user import Wallet
-from app.schemas.order import OrderCancelRequest, OrderCreateOut, OrderCreateRequest, OrderDetailOut, OrderListItemOut
+from app.schemas.order import (
+    OrderCancelRequest,
+    OrderCreateOut,
+    OrderCreateRequest,
+    OrderDetailOut,
+    OrderListItemOut,
+    OrderShipRequest,
+)
 
 router = APIRouter(prefix="/orders", tags=["订单"])
 
@@ -118,6 +125,7 @@ def _to_list_item(o) -> OrderListItemOut:
         "item_title": snap.get("title"),
         "item_image": snap.get("cover_image"),
         "expire_at": o.expire_at,
+        "tracking_no": o.tracking_no,
         "created_at": o.created_at,
     })
 
@@ -188,6 +196,7 @@ async def get_order_detail(order_id: int, user: CurrentUser, db: DbSession):
         "completed_at": order.completed_at,
         "cancelled_at": order.cancelled_at,
         "cancel_reason": order.cancel_reason,
+        "tracking_no": order.tracking_no,
         "created_at": order.created_at,
     }))
 
@@ -248,8 +257,10 @@ async def cancel_order(
 ):
     #根据订单主键查订单
     order = await db.get(Order, order_id)
-    if order is None or order.buyer_id != user.id:
+    # 买家、卖家都可以取消，其他人统一返回404（不泄露订单存在性）
+    if order is None or user.id not in (order.buyer_id, order.seller_id):
         raise NotFoundError("订单不存在")
+    is_seller = order.seller_id == user.id
 
     #幂等：已经取消，直接返回成功，不继续走退款、解锁流程
     if order.status == OrderStatus.CANCELLED:
@@ -270,9 +281,9 @@ async def cancel_order(
     balance = None
     # 如果是已支付订单：执行退款逻辑
     if paid:
-        # add_balanceCAS原子累加
-        await wallet_crud.add_balance(db, user.id, order.amount)
-        wallet = await wallet_crud.get_by_user_id(db, user.id)
+        # add_balanceCAS原子累加（退款永远退给买家，不是操作人）
+        await wallet_crud.add_balance(db, order.buyer_id, order.amount)
+        wallet = await wallet_crud.get_by_user_id(db, order.buyer_id)
         await db.refresh(wallet)      #下一次刷新查询，防止特殊情况读到旧值
         balance = money(wallet.balance) #返回前端
         # 创建退款流水
@@ -290,7 +301,7 @@ async def cancel_order(
     await order_crud.log_status(
         db, order_id=order.id, from_status=from_status,
         to_status=OrderStatus.CANCELLED, operator_id=user.id,
-        remark=payload.reason or "买家取消",
+        remark=payload.reason or ("卖家取消" if is_seller else "买家取消"),
     )
 
     return ok({"status": OrderStatus.CANCELLED, "refunded": paid, "balance": balance},
@@ -299,7 +310,12 @@ async def cancel_order(
 
 
 @router.post("/{order_id}/ship", summary="卖家发货")
-async def ship_order(order_id: int, user: CurrentUser, db: DbSession):
+async def ship_order(
+    order_id: int,
+    user: CurrentUser,
+    db: DbSession,
+    payload: OrderShipRequest | None = None,
+):
     # 根据主键查询订单
     order = await db.get(Order, order_id)
     # 权限校验：订单不存在 或者 当前登录用户不是卖家，统一返回404，不泄露订单存在性
@@ -307,12 +323,18 @@ async def ship_order(order_id: int, user: CurrentUser, db: DbSession):
         raise NotFoundError("订单不存在")
     # 幂等：已经是已发货状态，直接返回成功，不再往下执行
     if order.status == OrderStatus.SHIPPED:
-        return ok({"status": OrderStatus.SHIPPED}, message="已发货")
+        return ok(
+            {"status": OrderStatus.SHIPPED, "tracking_no": order.tracking_no},
+            message="已发货",
+        )
     # 状态白名单校验：只能【待发货】才可以发货
     if order.status != OrderStatus.PENDING_SHIPMENT:
         raise ConflictError("当前状态不允许发货")
+    tracking_no = (payload.tracking_no.strip() or None) if payload and payload.tracking_no else None
     # CAS原子更新，防止并发下状态被别人改动（比如同时取消、同时发货）
-    if not await order_crud.mark_shipped(db, order.id, OrderStatus.PENDING_SHIPMENT):
+    if not await order_crud.mark_shipped(
+        db, order.id, OrderStatus.PENDING_SHIPMENT, tracking_no
+    ):
         raise ConflictError("订单状态已变更，请刷新后重试")
     # 写入订单状态变更日志，用于追溯
     await order_crud.log_status(
@@ -323,7 +345,10 @@ async def ship_order(order_id: int, user: CurrentUser, db: DbSession):
         operator_id=user.id,
         remark="卖家发货",
     )
-    return ok({"status": OrderStatus.SHIPPED}, message="发货成功")
+    return ok(
+        {"status": OrderStatus.SHIPPED, "tracking_no": tracking_no},
+        message="发货成功",
+    )
 
 
 

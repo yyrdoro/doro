@@ -194,6 +194,53 @@ async def unlock(db: AsyncSession, item_id: int) -> bool:
     return (cast(CursorResult, result).rowcount or 0) > 0
 
 
+# 卖家自己的商品：所有状态都返回（未软删），按最新发布排序
+async def list_by_seller(
+    db: AsyncSession,
+    seller_id: int,
+    *,
+    status: str | None = None,
+    offset: int = 0,
+    limit: int = 10,
+) -> list[Item]:
+    stmt = select(Item).where(Item.seller_id == seller_id, Item.deleted_at.is_(None))
+    if status is not None:
+        stmt = stmt.where(Item.status == status)
+    stmt = stmt.order_by(Item.id.desc()).offset(offset).limit(limit)
+    return list((await db.scalars(stmt)).all())
+
+
+async def count_by_seller(db: AsyncSession, seller_id: int, *, status: str | None = None) -> int:
+    stmt = select(func.count()).select_from(Item).where(
+        Item.seller_id == seller_id, Item.deleted_at.is_(None)
+    )
+    if status is not None:
+        stmt = stmt.where(Item.status == status)
+    return (await db.execute(stmt)).scalar_one()
+
+
+# 下架：只有 on_sale 能下架
+async def off_shelf(db: AsyncSession, item_id: int) -> bool:
+    stmt = (
+        update(Item)
+        .where(Item.id == item_id, Item.status == ItemStatus.ON_SALE)
+        .values(status=ItemStatus.OFF_SHELF, version=Item.version + 1)
+    )
+    result = await db.execute(stmt)
+    return (cast(CursorResult, result).rowcount or 0) > 0
+
+
+# 重新上架：只有 off_shelf 能上架（locked/sold/on_sale 都不行）
+async def back_on_sale(db: AsyncSession, item_id: int) -> bool:
+    stmt = (
+        update(Item)
+        .where(Item.id == item_id, Item.status == ItemStatus.OFF_SHELF)
+        .values(status=ItemStatus.ON_SALE, version=Item.version + 1)
+    )
+    result = await db.execute(stmt)
+    return (cast(CursorResult, result).rowcount or 0) > 0
+
+
 #CAS原子标记商品为【已售出】
 async def mark_sold(db: AsyncSession, item_id: int) -> bool:
     stmt = (

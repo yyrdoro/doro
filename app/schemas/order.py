@@ -26,6 +26,7 @@ class OrderListItemOut(BaseModel):
     item_title: str | None = Field(default=None, description="商品标题")
     item_image: str | None = Field(default=None, description="商品图片链接")
     expire_at: datetime | None = Field(default=None, description="订单过期时间")
+    tracking_no: str | None = Field(default=None, description="物流单号")
     created_at: datetime = Field(description="订单创建时间")
 
 
@@ -48,9 +49,15 @@ class OrderDetailOut(BaseModel):
     cancel_reason: str | None = Field(default=None, description="取消原因")
     created_at: datetime = Field(description="订单创建时间")
     address_snapshot: dict | None = None
+    tracking_no: str | None = Field(default=None, description="物流单号")
 
 #取消订单的入参模型
 class OrderCancelRequest(BaseModel):
     reason: str | None = Field(None, max_length=200, description="取消原因")
+
+
+#发货入参：可填物流单号（不填也能发货）
+class OrderShipRequest(BaseModel):
+    tracking_no: str | None = Field(None, max_length=64, description="物流单号")
 
 

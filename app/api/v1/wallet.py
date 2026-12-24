@@ -1,12 +1,12 @@
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Header, Query
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import CurrentUser, DbSession, Pagination
 from app.core.exceptions import BadRequestError, NotFoundError
 from app.core.money import money
 from app.core.responses import ok
 from app.crud import wallet as wallet_crud
 from app.models.enums import WalletTxType
-from app.schemas.wallet import RechargeRequest
+from app.schemas.wallet import RechargeRequest, WalletTransactionOut
 
 router = APIRouter(prefix="/wallet", tags=["钱包"])
 
@@ -17,6 +17,44 @@ async def get_wallet(user: CurrentUser, db: DbSession):
     if wallet is None:
         raise NotFoundError("钱包不存在")
     return ok({"balance": money(wallet.balance), "frozen": money(wallet.frozen)})
+
+
+@router.get("/transactions", summary="我的钱包流水")
+async def list_wallet_transactions(
+    user: CurrentUser,
+    page: Pagination,
+    db: DbSession,
+    tx_type: WalletTxType | None = Query(None, alias="type", description="按流水类型筛选"),
+):
+    wallet = await wallet_crud.get_by_user_id(db, user.id)
+    if wallet is None:
+        raise NotFoundError("钱包不存在")
+
+    rows = await wallet_crud.list_transactions(
+        db, wallet.id, tx_type=tx_type, offset=page.offset, limit=page.page_size
+    )
+    total = await wallet_crud.count_transactions(db, wallet.id, tx_type=tx_type)
+
+    items = [
+        WalletTransactionOut.model_validate({
+            "id": tx.id,
+            "type": tx.type,
+            "amount": money(tx.amount),
+            "balance_after": money(tx.balance_after),
+            "biz_type": tx.biz_type,
+            "biz_id": tx.biz_id,
+            "remark": tx.remark,
+            "created_at": tx.created_at,
+        })
+        for tx in rows
+    ]
+    return ok({
+        "items": items,
+        "total": total,
+        "page": page.page,
+        "page_size": page.page_size,
+        "has_more": page.offset + len(rows) < total,
+    })
 
 
 @router.post("/recharge", summary="充值（模拟支付）")

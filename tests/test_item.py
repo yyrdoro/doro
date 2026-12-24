@@ -161,3 +161,53 @@ async def test_categories_list(client):
     assert isinstance(data, list)
     if data:
         assert {"id", "name", "parent_id", "icon", "sort_order"} <= set(data[0].keys())
+
+
+async def test_my_items_lists_all_statuses(client):
+    _, seller = await register(client, "seller01")
+    _, other = await register(client, "other01")
+    first = await create_item(client, seller, title="在售商品")
+    second = await create_item(client, seller, title="下架商品")
+    await client.post(f"/api/v1/items/{second['id']}/off-shelf", headers=seller)
+
+    resp = await client.get("/api/v1/items/mine", headers=seller)
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert data["total"] == 2
+    assert {i["status"] for i in data["items"]} == {"on_sale", "off_shelf"}
+    assert data["items"][0]["id"] == second["id"]  # 最新在前
+    assert first["id"] != second["id"]
+
+    assert (await client.get("/api/v1/items/mine", headers=other)).json()["data"]["total"] == 0
+    assert (await client.get("/api/v1/items/mine")).status_code == 401
+
+
+async def test_off_shelf_and_on_shelf(client):
+    _, seller = await register(client, "seller01")
+    _, other = await register(client, "other01")
+    item = await create_item(client, seller, title="下架测试商品")
+
+    assert (await client.post(f"/api/v1/items/{item['id']}/off-shelf", headers=other)).status_code == 403
+    resp = await client.post(f"/api/v1/items/{item['id']}/off-shelf", headers=seller)
+    assert resp.status_code == 200
+    assert resp.json()["data"]["status"] == "off_shelf"
+
+    # 下架后列表查不到
+    listing = await client.get("/api/v1/items?keyword=下架测试商品")
+    assert listing.json()["data"]["total"] == 0
+
+    resp = await client.post(f"/api/v1/items/{item['id']}/on-shelf", headers=seller)
+    assert resp.status_code == 200
+    assert resp.json()["data"]["status"] == "on_sale"
+
+    listing = await client.get("/api/v1/items?keyword=下架测试商品")
+    assert listing.json()["data"]["total"] == 1
+
+
+async def test_off_shelf_rejected_when_locked(client):
+    _, seller = await register(client, "seller01")
+    item = await create_item(client, seller)
+    db_exec("UPDATE item SET status='locked' WHERE id=%s", (item["id"],))
+
+    resp = await client.post(f"/api/v1/items/{item['id']}/off-shelf", headers=seller)
+    assert resp.status_code == 409

@@ -189,6 +189,7 @@ function renderHeader() {
   const links = [
     ["#/items", "商品"],
     ["#/publish", "发布"],
+    ["#/mine", "我的发布"],
     ["#/favorites", "收藏"],
     ["#/orders", "订单"],
     ["#/wallet", "钱包"],
@@ -235,6 +236,7 @@ async function render() {
       case "items": await pageItems(app, q, guard); break;
       case "item": await pageItemDetail(app, parts[1], guard); break;
       case "publish": await pagePublish(app, parts[1], guard); break;
+      case "mine": await pageMyItems(app, q, guard); break;
       case "favorites": await pageFavorites(app, q, guard); break;
       case "orders": await pageOrders(app, q, guard); break;
       case "order": await pageOrderDetail(app, parts[1], guard); break;
@@ -422,7 +424,9 @@ async function pageItemDetail(app, id, guard) {
           <p style="white-space:pre-wrap; margin:12px 0 0;">${esc(item.description || "（卖家没有填写描述）")}</p>
           <div class="row" style="margin-top:14px;">
             ${auth?.user ? `<button class="btn ${item.is_favorited ? "" : "btn-primary"}" id="fav-btn">${item.is_favorited ? "取消收藏" : "收藏"}</button>` : ""}
-            ${mine ? `<a class="btn" href="#/publish/${item.id}">编辑</a><button class="btn btn-danger" id="del-btn">删除</button>` : ""}
+            ${mine && item.status === "on_sale" ? `<a class="btn" href="#/publish/${item.id}">编辑</a><button class="btn" id="shelf-btn">下架</button>` : ""}
+            ${mine && item.status === "off_shelf" ? `<button class="btn btn-primary" id="shelf-btn">重新上架</button>` : ""}
+            ${mine && ["on_sale", "off_shelf"].includes(item.status) ? `<button class="btn btn-danger" id="del-btn">删除</button>` : ""}
           </div>
         </div>
         <div style="width:min(420px,100%);">
@@ -441,6 +445,14 @@ async function pageItemDetail(app, id, guard) {
       if (item.is_favorited) await request("DELETE", `/items/${item.id}/favorite`);
       else await request("POST", `/items/${item.id}/favorite`);
       toast("操作成功", "ok");
+      render();
+    } catch (e) { toast(e.message, "error"); }
+  });
+  document.getElementById("shelf-btn")?.addEventListener("click", async () => {
+    const action = item.status === "on_sale" ? "off-shelf" : "on-shelf";
+    try {
+      const res = await request("POST", `/items/${item.id}/${action}`);
+      toast(res?.message || "操作成功", "ok");
       render();
     } catch (e) { toast(e.message, "error"); }
   });
@@ -537,6 +549,74 @@ async function pagePublish(app, editId, guard) {
       }
     } catch (err) { toast(err.message, "error"); }
   };
+}
+
+// ---------------------------------------------------------------- 我的发布
+async function pageMyItems(app, q, guard) {
+  if (!requireLogin()) return;
+  const page = Math.max(1, Number(q.page || 1));
+  const data = await request("GET", `/items/mine?page=${page}&page_size=10`);
+  if (!guard()) return;
+
+  const rows = (data.items || [])
+    .map((it) => {
+      const acts = [`<a class="btn btn-sm" href="#/item/${it.id}">详情</a>`];
+      if (it.status === "on_sale") {
+        acts.push(`<a class="btn btn-sm" href="#/publish/${it.id}">编辑</a>`);
+        acts.push(`<button class="btn btn-sm" data-shelf="off-shelf" data-id="${it.id}">下架</button>`);
+      }
+      if (it.status === "off_shelf") {
+        acts.push(`<button class="btn btn-sm btn-primary" data-shelf="on-shelf" data-id="${it.id}">上架</button>`);
+      }
+      if (["on_sale", "off_shelf"].includes(it.status)) {
+        acts.push(`<button class="btn btn-sm btn-danger" data-mine-del="${it.id}">删除</button>`);
+      }
+      return `<tr>
+        <td><a href="#/item/${it.id}">${esc(it.title)}</a></td>
+        <td>¥${moneyText(it.price)}</td>
+        <td>${itemStatusBadge(it.status)}</td>
+        <td class="small muted">${esc(fmtDate(it.publish_at))}</td>
+        <td class="td-actions">${acts.join("")}</td>
+      </tr>`;
+    })
+    .join("");
+
+  app.innerHTML = `
+    <div class="card">
+      <div class="spread">
+        <h2 style="margin:0;">我的发布 <span class="muted small">共 ${data.total ?? 0} 件</span></h2>
+        <a class="btn btn-primary btn-sm" href="#/publish">+ 发布商品</a>
+      </div>
+      ${rows ? `<table class="list" style="margin-top:12px;"><thead><tr><th>标题</th><th>价格</th><th>状态</th><th>发布时间</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>`
+             : `<div class="empty">还没有发布过商品</div>`}
+      <div class="pager">
+        <button class="btn btn-sm" id="mine-prev" ${page <= 1 ? "disabled" : ""}>上一页</button>
+        <span class="muted small">第 ${data.page ?? page} 页</span>
+        <button class="btn btn-sm" id="mine-next" ${data.has_more ? "" : "disabled"}>下一页</button>
+      </div>
+    </div>`;
+
+  document.getElementById("mine-prev").onclick = () => { location.hash = `#/mine?page=${page - 1}`; };
+  document.getElementById("mine-next").onclick = () => { location.hash = `#/mine?page=${page + 1}`; };
+  app.querySelectorAll("[data-shelf]").forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        const res = await request("POST", `/items/${btn.dataset.id}/${btn.dataset.shelf}`);
+        toast(res?.message || "操作成功", "ok");
+        render();
+      } catch (e) { toast(e.message, "error"); }
+    };
+  });
+  app.querySelectorAll("[data-mine-del]").forEach((btn) => {
+    btn.onclick = async () => {
+      if (!confirm("确定删除这个商品吗？")) return;
+      try {
+        await request("DELETE", `/items/${btn.dataset.mineDel}`);
+        toast("已删除", "ok");
+        render();
+      } catch (e) { toast(e.message, "error"); }
+    };
+  });
 }
 
 // ---------------------------------------------------------------- 收藏
@@ -642,14 +722,13 @@ async function pageOrders(app, q, guard) {
 function orderActions(o, tab) {
   const id = o.id;
   const btns = [];
-  const buyerActions = tab === "buy" || o.status !== "pending_payment";
-  if (o.status === "pending_payment" && tab === "buy") {
-    btns.push(`<button class="btn btn-sm btn-primary" data-order-action="pay" data-id="${id}">支付</button>`);
+  if (o.status === "pending_payment") {
+    if (tab === "buy") btns.push(`<button class="btn btn-sm btn-primary" data-order-action="pay" data-id="${id}">支付</button>`);
     btns.push(`<button class="btn btn-sm" data-order-action="cancel" data-id="${id}">取消</button>`);
   }
   if (o.status === "pending_shipment") {
     if (tab === "sell") btns.push(`<button class="btn btn-sm btn-ok" data-order-action="ship" data-id="${id}">发货</button>`);
-    if (tab === "buy") btns.push(`<button class="btn btn-sm" data-order-action="cancel" data-id="${id}">取消/退款</button>`);
+    btns.push(`<button class="btn btn-sm" data-order-action="cancel" data-id="${id}">${tab === "buy" ? "取消/退款" : "取消订单"}</button>`);
   }
   if (o.status === "shipped" && tab === "buy") {
     btns.push(`<button class="btn btn-sm btn-ok" data-order-action="confirm" data-id="${id}">确认收货</button>`);
@@ -670,6 +749,11 @@ function bindOrderActions(scope) {
       if (action === "cancel") {
         const reason = prompt("取消原因（可留空）", "") || undefined;
         body = reason ? { reason } : {};
+      }
+      if (action === "ship") {
+        const tracking = prompt("物流单号（可留空）", "");
+        if (tracking === null) return;
+        body = tracking.trim() ? { tracking_no: tracking.trim() } : {};
       }
       try {
         const res = await request("POST", `/orders/${id}/${action}`, body === undefined ? {} : { body });
@@ -703,6 +787,7 @@ async function pageOrderDetail(app, id, guard) {
         <dt>支付截止</dt><dd>${esc(fmtDate(o.expire_at))}</dd>
         <dt>支付时间</dt><dd>${esc(fmtDate(o.paid_at))}</dd>
         <dt>发货时间</dt><dd>${esc(fmtDate(o.shipped_at))}</dd>
+        <dt>物流单号</dt><dd>${esc(o.tracking_no || "-")}</dd>
         <dt>完成时间</dt><dd>${esc(fmtDate(o.completed_at))}</dd>
         <dt>取消时间</dt><dd>${esc(fmtDate(o.cancelled_at))}${o.cancel_reason ? "（" + esc(o.cancel_reason) + "）" : ""}</dd>
       </dl>
@@ -716,8 +801,24 @@ async function pageOrderDetail(app, id, guard) {
 // ---------------------------------------------------------------- 钱包
 async function pageWallet(app, guard) {
   if (!requireLogin()) return;
-  const w = await request("GET", "/wallet");
+  const [w, txs] = await Promise.all([
+    request("GET", "/wallet"),
+    request("GET", "/wallet/transactions?page=1&page_size=10"),
+  ]);
   if (!guard()) return;
+
+  const TX_LABEL = { recharge: "充值", payment: "支付", income: "收入", refund: "退款", withdraw: "提现" };
+  const txRows = (txs.items || [])
+    .map(
+      (tx) => `<tr>
+        <td>${esc(TX_LABEL[tx.type] || tx.type)}</td>
+        <td>${moneyText(tx.amount)}</td>
+        <td>${moneyText(tx.balance_after)}</td>
+        <td class="small muted">${tx.biz_id ? `${esc(tx.biz_type || "")} #${tx.biz_id}` : "-"}</td>
+        <td class="small muted">${esc(fmtDate(tx.created_at))}</td>
+      </tr>`,
+    )
+    .join("");
 
   app.innerHTML = `
     <div class="card">
@@ -734,6 +835,13 @@ async function pageWallet(app, guard) {
         <button class="btn btn-primary" type="submit">充值</button>
       </form>
       <p class="small muted" style="margin-top:8px;">单笔 0.01 ~ 50000 元，最多两位小数；同一幂等键不会重复入账。</p>
+    </div>
+    <div class="card">
+      <div class="spread">
+        <h3 style="margin:0;">最近流水</h3>
+        <span class="muted small">共 ${txs.total ?? 0} 条</span>
+      </div>
+      ${txRows ? `<table class="list"><thead><tr><th>类型</th><th>金额</th><th>变动后余额</th><th>关联业务</th><th>时间</th></tr></thead><tbody>${txRows}</tbody></table>` : `<div class="empty">暂无流水</div>`}
     </div>`;
 
   document.getElementById("recharge-form").onsubmit = async (e) => {

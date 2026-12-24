@@ -124,6 +124,26 @@ logger = logging.getLogger(__name__)
 
 #这里单独用这个是为了这个路由有特殊需求：浏览量自增就算失败，也不能不让用户看到商品详情,所以不能直接报错
 
+@router.get("/mine", summary="我发布的商品")
+async def list_my_items(
+    user: CurrentUser,
+    db: DbSession,
+    page: Pagination,
+    status: ItemStatus | None = Query(None, description="按状态筛选"),
+):
+    rows = await item_crud.list_by_seller(
+        db, user.id, status=status, offset=page.offset, limit=page.page_size
+    )
+    total = await item_crud.count_by_seller(db, user.id, status=status)
+    return ok({
+        "items": [ItemOut.model_validate(it) for it in rows],
+        "total": total,
+        "page": page.page,
+        "page_size": page.page_size,
+        "has_more": page.offset + len(rows) < total,
+    })
+
+
 @router.get("/{item_id}", summary="商品详情")
 async def get_item_detail(item_id: int, db: DbSession, user: OptionalUser):
     row = await item_crud.get_detail(db, item_id)  # 联表查商品+卖家昵称、头像
@@ -204,6 +224,40 @@ async def update_item(
         message="修改成功"
     )
 
+
+
+@router.post("/{item_id}/off-shelf", summary="下架商品")
+async def off_shelf_item(item_id: int, user: CurrentUser, db: DbSession):
+    item = await item_crud.get_by_id(db, item_id)
+    if item is None:
+        raise NotFoundError("商品不存在")
+    if item.seller_id != user.id:
+        raise ForbiddenError("只能下架自己的商品")
+    if item.status == ItemStatus.OFF_SHELF:
+        return ok(ItemOut.model_validate(item), message="已下架")
+    if item.status != ItemStatus.ON_SALE:
+        raise ConflictError("当前状态不允许下架")
+    if not await item_crud.off_shelf(db, item.id):
+        raise ConflictError("商品状态已变更，请刷新后重试")
+    await db.refresh(item)
+    return ok(ItemOut.model_validate(item), message="下架成功")
+
+
+@router.post("/{item_id}/on-shelf", summary="重新上架商品")
+async def on_shelf_item(item_id: int, user: CurrentUser, db: DbSession):
+    item = await item_crud.get_by_id(db, item_id)
+    if item is None:
+        raise NotFoundError("商品不存在")
+    if item.seller_id != user.id:
+        raise ForbiddenError("只能上架自己的商品")
+    if item.status == ItemStatus.ON_SALE:
+        return ok(ItemOut.model_validate(item), message="已在售")
+    if item.status != ItemStatus.OFF_SHELF:
+        raise ConflictError("当前状态不允许上架")
+    if not await item_crud.back_on_sale(db, item.id):
+        raise ConflictError("商品状态已变更，请刷新后重试")
+    await db.refresh(item)
+    return ok(ItemOut.model_validate(item), message="上架成功")
 
 
 @router.delete("/{item_id}", summary="删除商品")

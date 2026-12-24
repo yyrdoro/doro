@@ -142,11 +142,13 @@ async def mark_cancelled(db: AsyncSession, order_id: int, from_status: str, reas
 
 
 #CAS原子更新订单为【已发货】
-async def mark_shipped(db: AsyncSession, order_id: int, from_status: str) -> bool:
+async def mark_shipped(
+    db: AsyncSession, order_id: int, from_status: str, tracking_no: str | None = None
+) -> bool:
     stmt = (
         update(Order)
         .where(Order.id == order_id, Order.status == from_status)
-        .values(status=OrderStatus.SHIPPED, shipped_at=utcnow())
+        .values(status=OrderStatus.SHIPPED, shipped_at=utcnow(), tracking_no=tracking_no)
     )
     result = await db.execute(stmt)
     return (cast(CursorResult, result).rowcount or 0) > 0
