@@ -26,6 +26,8 @@ let categories = [];
 let debugLogs = [];
 let navSeq = 0;
 let editingAddressId = null;
+let aiMessages = [];
+let aiSending = false;
 
 // ---------------------------------------------------------------- 基础工具
 function esc(value) {
@@ -178,7 +180,7 @@ async function request(method, path, { body, headers = {}, retry = true } = {}) 
     throw new ApiError(json?.message || "登录已过期", 401, json);
   }
   if (!res.ok || (json && json.code !== 0)) {
-    throw new ApiError(json?.message || `请求失败（${res.status}）`, res.status, json);
+    throw new ApiError(json?.message || json?.detail || `请求失败（${res.status}）`, res.status, json);
   }
   return json?.data;
 }
@@ -194,6 +196,7 @@ function renderHeader() {
     ["#/orders", "订单"],
     ["#/wallet", "钱包"],
     ["#/addresses", "地址"],
+    ["#/ai", "AI助手"],
   ];
   nav.innerHTML = links.map(([href, label]) => `<a href="${href}" data-href="${href}">${label}</a>`).join("");
 
@@ -242,6 +245,7 @@ async function render() {
       case "order": await pageOrderDetail(app, parts[1], guard); break;
       case "wallet": await pageWallet(app, guard); break;
       case "addresses": await pageAddresses(app, guard); break;
+      case "ai": await pageAi(app, guard); break;
       case "profile": await pageProfile(app, guard); break;
       case "login": await pageLogin(app, guard); break;
       default: location.hash = "#/items";
@@ -976,6 +980,114 @@ async function pageAddresses(app, guard) {
       } catch (err) { toast(err.message, "error"); }
     };
   });
+}
+
+// ---------------------------------------------------------------- AI 助手
+function aiStorageKey() {
+  return `sh_ai_chat_${auth?.user?.id ?? "0"}`;
+}
+function loadAiMessages() {
+  try { aiMessages = JSON.parse(sessionStorage.getItem(aiStorageKey()) || "[]"); }
+  catch { aiMessages = []; }
+}
+function saveAiMessages() {
+  try { sessionStorage.setItem(aiStorageKey(), JSON.stringify(aiMessages.slice(-100))); } catch { /* 忽略 */ }
+}
+function aiContentText(content) {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content.map((b) => (typeof b === "string" ? b : (b?.text || ""))).join("");
+  }
+  return content == null ? "" : JSON.stringify(content);
+}
+function renderAiMessages() {
+  const box = document.getElementById("ai-messages");
+  if (!box) return;
+  if (!aiMessages.length && !aiSending) {
+    box.innerHTML = `<div class="empty">可以问我：我的订单到哪了、我卖出了什么……</div>`;
+    return;
+  }
+  const html = aiMessages.map((m) => {
+    const role = m.role === "user" ? "user" : "assistant";
+    const orders = (m.orders || [])
+      .map((o) => `<div class="ai-order-card">
+        <div class="spread"><strong>${esc(o.order_no || "")}</strong>${orderStatusBadge(o.status)}</div>
+        <div>${esc(o.item_title || "")}</div>
+        <div class="small muted">¥${moneyText(o.amount)}${o.tracking_no ? " · 物流 " + esc(o.tracking_no) : ""}</div>
+      </div>`)
+      .join("");
+    return `<div class="ai-msg ${role}">
+      <div class="ai-msg-text">${esc(aiContentText(m.content))}</div>
+      ${orders ? `<div class="ai-orders">${orders}</div>` : ""}
+    </div>`;
+  }).join("");
+  box.innerHTML = html + (aiSending ? `<div class="ai-typing">AI 正在思考…</div>` : "");
+  box.scrollTop = box.scrollHeight;
+}
+async function pageAi(app, guard) {
+  if (!requireLogin()) return;
+  if (!guard()) return;
+  loadAiMessages();
+
+  app.innerHTML = `
+    <div class="card">
+      <div class="spread">
+        <h2 style="margin:0;">AI 助手</h2>
+        <button class="btn btn-sm" id="ai-clear">清空显示</button>
+      </div>
+      <p class="small muted">按当前账号保留短期上下文；页面只显示本浏览器标签页里的记录。</p>
+      <div id="ai-messages" class="ai-messages"></div>
+      <form id="ai-form" class="ai-input-row">
+        <textarea id="ai-input" name="message" maxlength="500" placeholder="例如：我的订单到哪了" required></textarea>
+        <button class="btn btn-primary" type="submit" id="ai-send">发送</button>
+      </form>
+    </div>`;
+
+  renderAiMessages();
+  const input = document.getElementById("ai-input");
+  const send = document.getElementById("ai-send");
+  const refreshState = () => {
+    const box = document.getElementById("ai-messages");
+    if (box) renderAiMessages();
+    send.disabled = aiSending;
+    input.disabled = aiSending;
+  };
+
+  document.getElementById("ai-clear").onclick = () => {
+    aiMessages = [];
+    saveAiMessages();
+    refreshState();
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      document.getElementById("ai-form").requestSubmit();
+    }
+  });
+  document.getElementById("ai-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const message = input.value.trim();
+    if (!message || aiSending) return;
+    aiMessages.push({ role: "user", content: message });
+    saveAiMessages();
+    input.value = "";
+    aiSending = true;
+    refreshState();
+    try {
+      const res = await request("POST", "/ai/chat", { body: { message } });
+      aiMessages.push({ role: "assistant", content: res?.reply || "", orders: res?.orders || [] });
+    } catch (err) {
+      aiMessages.push({ role: "assistant", content: `出错了：${err.message}` });
+      toast(err.message, "error");
+    } finally {
+      aiSending = false;
+      if (guard()) {
+        saveAiMessages();
+        refreshState();
+      }
+    }
+  };
+  refreshState();
 }
 
 // ---------------------------------------------------------------- 个人中心

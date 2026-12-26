@@ -31,6 +31,7 @@ class Settings(BaseSettings):  # 定义配置类，继承BaseSettings，自动�
     CORS_ORIGINS: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])  # 跨域允许的前端地址，default_factory延迟初始化，避免定义时就实例化
     AUTO_CANCEL_ENABLED: bool = True  # 是否随服务启动"超时未支付自动取消"后台任务
     AUTO_CANCEL_INTERVAL_SECONDS: int = 300  # 自动取消任务的轮询间隔（秒），默认 5 分钟
+    AI_ENABLED: bool = False   # ai的开关
 
     @field_validator("DATABASE_URL", "JWT_SECRET")
     @classmethod

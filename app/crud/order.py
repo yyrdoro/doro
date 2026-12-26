@@ -163,3 +163,35 @@ async def mark_completed(db: AsyncSession, order_id: int, from_status: str) -> b
     )
     result = await db.execute(stmt)
     return (cast(CursorResult, result).rowcount or 0) > 0
+
+
+#ai工具查订单
+async def list_orders_for_ai(
+    db: AsyncSession,
+    *,
+    user_id: int,
+    role: str,
+    status: str | None = None,
+    order_no: str | None = None,
+    limit: int = 5,
+) -> list[Order]:
+    conds = []    #查询条件列表
+    if role == "bought":
+        conds.append(Order.buyer_id == user_id)
+    elif role == "sold":
+        conds.append(Order.seller_id == user_id)
+    else:
+        raise ValueError(f"invalid role: {role}")
+
+    if status is not None:
+        conds.append(Order.status == status)
+    if order_no is not None:
+        conds.append(Order.order_no == order_no)
+
+    stmt = (
+        select(Order)
+        .where(*conds)
+        .order_by(Order.id.desc())
+        .limit(limit)
+    )
+    return list((await db.scalars(stmt)).all())

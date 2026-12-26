@@ -162,24 +162,25 @@ stateDiagram-v2
 前置：Python 3.12、MySQL 8（本地 3306）。
 
 ```powershell
-# 1. 虚拟环境 + 依赖
-py -3.12 -m venv .venv
-.venv\Scripts\activate
-pip install -e ".[dev]"
+# 0. 安装 uv（若未安装）
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+
+# 1. 按 uv.lock 创建虚拟环境并安装依赖（默认含 dev 组）
+uv sync
 
 # 2. 配置
 copy .env.example .env      # 必须填写 DATABASE_URL / JWT_SECRET
                             # 代码里不含任何口令；缺失时会启动报错并提示
 
 # 3. 建库并执行迁移
-python -m scripts.init_db        # 创建 secondhand_dev / secondhand_test（幂等）
-alembic upgrade head
+uv run python -m scripts.init_db        # 创建 secondhand_dev / secondhand_test（幂等）
+uv run alembic upgrade head
 
 # 4. 灌基础分类（幂等）
-python -m scripts.seed_categories
+uv run python -m scripts.seed_categories
 
 # 5. 启动
-uvicorn app.main:app --reload
+uv run uvicorn app.main:app --reload
 ```
 
 接口文档：<http://127.0.0.1:8000/docs>
@@ -198,11 +199,11 @@ docker compose up --build
 
 ```powershell
 # 1. 启动后端（8000）
-uvicorn app.main:app --reload
+uv run uvicorn app.main:app --reload
 
 # 2. 另开一个终端，启动静态前端（5173）
 cd frontend
-..\.venv\Scripts\python.exe -m http.server 5173 --bind 127.0.0.1
+uv run python -m http.server 5173 --bind 127.0.0.1
 ```
 
 打开 <http://localhost:5173>（注意用 `localhost`，CORS 只放行了 `http://localhost:5173`）。
@@ -215,7 +216,7 @@ cd frontend
 ### 测试
 
 ```powershell
-python -m pytest -q
+uv run pytest -q
 ```
 
 测试使用独立的 `secondhand_test` 库：会话级跑一次 Alembic 迁移建表，**每个用例后 TRUNCATE 全表**，不会碰开发库。

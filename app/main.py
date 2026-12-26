@@ -7,9 +7,12 @@ from fastapi import FastAPI
 
 # 跨域中间件，解决前端浏览器跨域报错
 from fastapi.middleware.cors import CORSMiddleware
+from langchain.agents import create_agent
+from langgraph.checkpoint.memory import InMemorySaver
 
 # 导入v1版本汇总好的总路由
 from app.api.v1.router import api_router
+from app.core import ai_model
 
 # 全局配置（从 .env 读取的配置项）
 from app.core.config import settings
@@ -25,6 +28,9 @@ from app.core.middleware import RequestContextMiddleware
 
 # 数据库异步引擎（连接池）
 from app.db.session import engine
+from app.schemas.agent import UserIdContext
+from app.services.ai.prompts import system_prompt
+from app.services.ai.tools import tools
 
 # 超时未支付订单自动取消的后台循环
 from app.services.auto_cancel import run_forever
@@ -32,7 +38,7 @@ from app.services.auto_cancel import run_forever
 
 # 生命周期钩子：服务启动 / 关闭逻辑
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan1(app: FastAPI):
     # ===== 服务启动的时候执行 =====
     setup_logging()   # 初始化日志
 
@@ -51,6 +57,31 @@ async def lifespan(app: FastAPI):
             await auto_cancel_task
     await engine.dispose()   # 销毁数据库连接池，释放连接
 
+
+
+@asynccontextmanager
+async def lifespan2(app: FastAPI):
+
+    app.state.ai_agent = None   #给全局变量 `ai_agent` 先初始化为空
+    #`app.state`：FastAPI 给你用来放全局共享变量的地方，整个应用生命周期都能访问
+
+    if settings.AI_ENABLED:     #如果配置里的 `AI_ENABLED` 等于 True，才执行里面的代码。
+        app.state.ai_agent = create_agent(
+            model=ai_model.model,
+            tools=[tools.query_my_orders],
+            system_prompt=system_prompt,
+            checkpointer=InMemorySaver(),
+            context_schema=UserIdContext,
+            name="查订单",
+        )
+    yield
+
+@asynccontextmanager
+async def combined_lifespan(app):
+    async with lifespan1(app),lifespan2(app):
+            yield
+
+
 # 工厂函数：创建app实例，解耦，方便测试
 def create_app() -> FastAPI:
     # 实例化FastAPI，文档标题、版本、描述，绑定lifespan生命周期
@@ -58,7 +89,7 @@ def create_app() -> FastAPI:
         title="二手交易平台 API",
         version="0.1.0",
         description="校园二手交易平台后端：商品 / 订单 / 聊天 / 钱包",
-        lifespan=lifespan,
+        lifespan=combined_lifespan,
     )
 
     # 添加中间件：【顺序很关键！后加的中间件在洋葱模型外层】
